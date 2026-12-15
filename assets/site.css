@@ -8,15 +8,22 @@
    TOKENS — Mithila pigments. kajal, never pure black.
    ---------------------------------------------------------- */
 :root{
-  --paper:oklch(0.968 0.010 84); --paper-2:oklch(0.943 0.014 82);
-  --paper-3:oklch(0.912 0.017 80);
-  --hair:oklch(0.868 0.018 78);  --hair-2:oklch(0.910 0.014 80);
-  --ink:oklch(0.238 0.020 58);   --ink-2:oklch(0.452 0.022 62);
+  --paper:oklch(0.958 0.026 87); --paper-2:oklch(0.932 0.032 85);
+  --paper-3:oklch(0.900 0.036 83);
+  --hair:oklch(0.852 0.034 80);  --hair-2:oklch(0.896 0.028 82);
+  --ink:oklch(0.238 0.020 58);   --ink-2:oklch(0.390 0.024 62);
   --ink-3:oklch(0.622 0.020 70);
   --geru:oklch(0.548 0.138 42);  --geru-2:oklch(0.888 0.052 52);
   --haldi:oklch(0.762 0.150 82); --neel:oklch(0.398 0.108 264);
   --pipal:oklch(0.512 0.086 148);
   --grain:0.030;
+  /* paint washes: the flat pigment the paintings are filled with. always
+     between the paper and the line in lightness, so the geru line stays
+     legible on top of every one of them. used by the paintings only. */
+  --w-haldi:oklch(0.880 0.135 90);  --w-neel:oklch(0.760 0.075 256);
+  --w-pipal:oklch(0.800 0.095 146); --w-geru:oklch(0.838 0.085 52);
+  --w-cream:oklch(0.975 0.020 90);
+  --glow:transparent;
   --sp-2xs:4px; --sp-xs:8px; --sp-sm:12px; --sp-md:16px;
   --sp-lg:24px; --sp-xl:32px; --sp-2xl:48px; --sp-3xl:64px; --sp-4xl:96px;
   --quint:cubic-bezier(.16,1,.3,1); --fast:.26s; --mid:.44s; --slow:.68s;
@@ -24,15 +31,19 @@
   color-scheme:light;
 }
 html[data-time="raat"]{
-  --paper:oklch(0.186 0.032 266); --paper-2:oklch(0.222 0.034 266);
-  --paper-3:oklch(0.262 0.034 265);
-  --hair:oklch(0.322 0.032 265);  --hair-2:oklch(0.268 0.030 266);
-  --ink:oklch(0.948 0.012 84);    --ink-2:oklch(0.782 0.018 78);
+  --paper:oklch(0.172 0.040 274); --paper-2:oklch(0.210 0.042 274);
+  --paper-3:oklch(0.250 0.042 273);
+  --hair:oklch(0.318 0.040 272);  --hair-2:oklch(0.260 0.038 273);
+  --ink:oklch(0.958 0.014 86);    --ink-2:oklch(0.836 0.020 80);
   --ink-3:oklch(0.598 0.022 74);
   --geru:oklch(0.702 0.142 46);   --geru-2:oklch(0.322 0.062 44);
   --haldi:oklch(0.828 0.142 85);  --neel:oklch(0.702 0.098 262);
   --pipal:oklch(0.688 0.092 148);
   --grain:0.046;              /* dark ground eats noise, so a touch more */
+  --w-haldi:oklch(0.620 0.130 88);  --w-neel:oklch(0.400 0.120 266);
+  --w-pipal:oklch(0.460 0.095 150); --w-geru:oklch(0.560 0.105 48);
+  --w-cream:oklch(0.900 0.030 86);
+  --glow:oklch(0.620 0.140 46 / .22);
   color-scheme:dark;
 }
 
@@ -336,6 +347,13 @@ main{ flex:1 0 auto; }
   width:8px; height:8px; border-radius:50%; background:var(--ink);
 }
 .art .figure{ transform-origin:50% 1.7%; --sway:8s; }
+/* in raat the painting is lit from behind, like a lamp on a wall */
+.art,.top-art,.lost .hang{ isolation:isolate; }
+.art::after,.top-art::after,.lost .hang::after{
+  content:''; position:absolute; z-index:-1; inset:-14%;
+  background:radial-gradient(closest-side, var(--glow), transparent);
+  pointer-events:none;
+}
 @keyframes sway{
   0%,100%{ transform:rotate(1.8deg); }
   50%{ transform:rotate(-1.8deg); }
@@ -480,9 +498,41 @@ main{ flex:1 0 auto; }
 .p-cell h3{ font-family:"Eczar",serif; font-weight:500; font-size:1.14rem;
   margin-bottom:var(--sp-2xs); transition:color var(--fast); }
 .p-cell p{ font-size:.88rem; color:var(--ink-3); }
-.p-cell .yr{ float:right; font-size:.74rem; color:var(--ink-3);
+.p-cell .yr{ float:right; font-size:.74rem; color:var(--neel);
   font-variant-numeric:tabular-nums; }
 .p-cell:hover h3{ color:var(--geru); }
+
+/* ----------------------------------------------------------
+   TALK — the Cal.com booking page, and its line on the home page
+   ---------------------------------------------------------- */
+.talk-line{
+  font-family:"Eczar",serif; font-size:clamp(1.1rem,2.2vw,1.3rem); line-height:1.45;
+  color:var(--ink-2); max-width:36ch; margin-bottom:var(--sp-lg);
+}
+/* the calendar is a Cal.com iframe, so its insides are themed from
+   chat.js with the same colours as the tokens. the frame around it is ours:
+   a hairline with a second hairline standing just outside it, the double
+   line the paintings are drawn in. */
+.cal-wrap{
+  min-height:120px; padding:var(--sp-md); margin:6px;
+  background:var(--paper-2); border:1px solid var(--hair); border-radius:3px;
+  outline:1px solid var(--hair-2); outline-offset:5px;
+  transition:background-color var(--slow) var(--quint), border-color var(--slow) var(--quint);
+}
+.cal-wrap[data-live="0"]{ display:none; }
+/* Cal.com prints its own name under the calendar. the free plan cannot
+   remove it, so it is veiled instead: a wash of the panel colour lies over
+   that strip, leaving the name a faint trace. the veil lets clicks through. */
+.cal-wrap{ position:relative; }
+.cal-wrap::after{
+  content:''; position:absolute; left:var(--sp-md); right:var(--sp-md);
+  bottom:var(--sp-md); height:56px; pointer-events:none;
+  background:color-mix(in oklch, var(--paper-2) 90%, transparent);
+  transition:background-color var(--slow) var(--quint);
+}
+.cal-note{ font-size:.84rem; color:var(--ink-3); max-width:60ch; margin-top:var(--sp-md); }
+.cal-note a{ color:var(--ink-2); text-underline-offset:3px; text-decoration-color:var(--hair); }
+.cal-note a:hover{ color:var(--geru); text-decoration-color:var(--geru); }
 
 /* ----------------------------------------------------------
    FOOT — on every page

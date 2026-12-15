@@ -19,7 +19,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pages = [
   'index.html',
   'log/index.html',
-  'projects/index.html',
+  'chat/index.html',
   '404.html',
 ];
 
