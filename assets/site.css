@@ -133,7 +133,14 @@ html.flipping::view-transition-new(root){ animation:none; }
   font-size:.6rem; font-weight:600; letter-spacing:.16em;
   text-transform:uppercase; opacity:.62;
 }
-.nav{ display:flex; gap:2px; margin-left:auto; overflow-x:auto; scrollbar-width:none; }
+/* the nav scrolls sideways on a narrow bar, and a scroller clips whatever
+   sticks out of it: the geru focus ring (2px, 3px out) was cut to one
+   line. 6px of padding gives the ring room inside the scroller, and the
+   same 6px taken back in margin keeps the links where they were. */
+.nav{
+  display:flex; gap:2px; margin-left:auto; overflow-x:auto; scrollbar-width:none;
+  padding:6px; margin-block:-6px; margin-right:-6px;
+}
 .nav::-webkit-scrollbar{ display:none; }
 .nav a{
   display:inline-flex; align-items:center; gap:5px; text-decoration:none;
@@ -514,30 +521,56 @@ main{ flex:1 0 auto; }
    a hairline with a second hairline standing just outside it, the double
    line the paintings are drawn in. */
 .cal-wrap{
-  min-height:120px; padding:var(--sp-md); margin:6px;
+  position:relative; padding:var(--sp-md); margin:6px;
   background:var(--paper-2); border:1px solid var(--hair); border-radius:3px;
   outline:1px solid var(--hair-2); outline-offset:5px;
   transition:background-color var(--slow) var(--quint), border-color var(--slow) var(--quint);
 }
-.cal-wrap[data-live="0"]{ display:none; }
+/* chat.js marks the frame: "wait" while Cal.com loads, "1" once the
+   calendar has drawn, "0" when there is no calendar to show (no link set,
+   or Cal.com never answered). with javascript off it is never marked and
+   never shown: only the note under it, which carries the email. a slot
+   that can be empty must never be visible empty. */
+.cal-wrap:not([data-live]),.cal-wrap[data-live="0"]{ display:none; }
+/* while it loads, the frame holds the calendar's height so nothing below
+   jumps when it lands, and the lotus inks itself in, over and over. */
+.cal-wrap[data-live="wait"]{ min-height:640px; }
+.cal-wait{
+  position:absolute; inset:0; display:grid; place-content:center; justify-items:center;
+  gap:var(--sp-sm); font-size:.84rem; color:var(--ink-2);
+  transition:opacity var(--mid) var(--quint);
+}
+.cal-wait .bloom{ width:22px; height:22px; animation:draw 1.6s var(--quint) infinite alternate; }
+.cal-wrap[data-live="1"] .cal-wait{ opacity:0; visibility:hidden; }
+.cal-wrap > cal-inline{ opacity:0; transition:opacity var(--slow) var(--quint); }
+.cal-wrap[data-live="1"] > cal-inline{ opacity:1; }
 /* Cal.com prints its own name in a strip under the calendar, and the free
-   plan cannot remove it. in its wide layout (frame 768px and up, Cal.com's
-   own switch) the strip is the last 78px of the iframe, so it is cut off:
-   clipped out of sight and out of reach, and the frame pulled up over the
-   gap. the narrow layout prints no strip, so nothing is cut there. if
-   Cal.com ever changes that strip, this number moves. */
+   plan cannot remove it. in its wide layout (frame wider than 768px,
+   Cal.com's own switch) the strip is the last 78px of the iframe, so it is
+   cut off: clipped out of sight and out of reach, and the frame pulled up
+   over the gap. the narrow layout prints no strip, so nothing is cut there.
+   if Cal.com ever changes that strip, this number moves. */
 .cal-wrap{ container-type:inline-size; }
-@container (min-width:768px){
+@container (min-width:769px){
   .cal-wrap > cal-inline{ clip-path:inset(0 0 78px 0); margin-bottom:-78px; }
+}
+/* the wide calendar is 680px, centred in whatever frame it gets. the
+   frame is held to 776px, the narrowest that keeps the wide layout, so
+   Cal.com's own centring leaves 48px each side, and 48px above and below
+   matches it: the calendar sits in the frame like a painting in its mat. */
+@media (min-width:900px){
+  .cal-wrap{ width:778px; max-width:100%; padding:var(--sp-2xl) 0; }
+  .cal-wrap[data-live="wait"]{ min-height:590px; }
 }
 /* on a phone, Cal.com draws its own card, and our double line around it
    left the calendar 281px wide in a frame within a frame. there the card
    stands alone, full width, and its border is already our hairline. */
 @media (max-width:560px){
   .cal-wrap{ padding:0; margin:0; background:none; border:0; outline:0; }
+  .cal-wrap[data-live="wait"]{ min-height:600px; }
 }
-.cal-note{ font-size:.84rem; color:var(--ink-3); max-width:60ch; margin-top:var(--sp-md); }
-.cal-note a{ color:var(--ink-2); text-underline-offset:3px; text-decoration-color:var(--hair); }
+.cal-note{ font-size:.84rem; color:var(--ink-2); max-width:60ch; margin-top:var(--sp-md); }
+.cal-note a{ color:var(--ink); text-underline-offset:3px; text-decoration-color:var(--ink-3); }
 .cal-note a:hover{ color:var(--geru); text-decoration-color:var(--geru); }
 
 /* ----------------------------------------------------------
