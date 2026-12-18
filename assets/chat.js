@@ -50,16 +50,27 @@
     var light = document.documentElement.dataset.time === 'din';
     window.Cal('ui', {
       theme: light ? 'light' : 'dark',
-      hideEventTypeDetails: false,
+      hideEventTypeDetails: true,
       hideBranding: true,
       layout: 'month_view',
       cssVarsPerTheme: PAINT
     });
   }
 
+  /* the frame shows only while there is something to show: "wait" holds
+     the space with the lotus inking in, "1" once Cal.com says the calendar
+     has drawn. if it never says so (blocked, offline, down), the frame goes
+     and the note under it, with the email, is what is left. a late answer
+     still brings the calendar back. */
+  el.setAttribute('data-live', 'wait');
+  function live() { clearTimeout(gone); el.setAttribute('data-live', '1'); }
+  var gone = setTimeout(function () { el.setAttribute('data-live', '0'); }, 15000);
+
   window.Cal('init', { origin: 'https://app.cal.com' });
   window.Cal('inline', { elementOrSelector: '#cal', calLink: link, layout: 'month_view' });
   paint();
+  window.Cal('on', { action: 'linkReady', callback: live });
+  window.Cal('on', { action: 'linkFailed', callback: function () { clearTimeout(gone); el.setAttribute('data-live', '0'); } });
 
   /* the lamp can be flipped while the calendar is open */
   new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-time'] });

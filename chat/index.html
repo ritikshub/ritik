@@ -10,6 +10,9 @@
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="canonical" href="https://ritik.wtf/chat/">
+<!-- the calendar comes from Cal.com: open the line to it while the page
+     itself is still arriving, so the calendar starts sooner. -->
+<link rel="preconnect" href="https://app.cal.com">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ritik.wtf/chat/">
 <meta property="og:title" content="Chat · Ritik">
@@ -849,7 +852,9 @@ setTimeout(function(){if(!window.__revealed)d.classList.remove('reveal-ready');}
      data-cal to your Cal.com path, for example "ritik/15min". Until
      it is set, only the plain links below show. -->
 <section data-reveal>
-  <div class="cal-wrap" id="cal" data-cal="ritik-6mmbic/30min"></div>
+  <div class="cal-wrap" id="cal" data-cal="ritik-6mmbic/30min">
+    <div class="cal-wait" role="status"><svg class="bloom" aria-hidden="true"><use href="#bloom-mini"/></svg>Opening the calendar</div>
+  </div>
   <p class="cal-note">
     <span id="cal-fallback">Would you rather write? Email <a href="mailto:ritikbr.in@gmail.com">ritikbr.in@gmail.com</a>,
     or <a href="https://cal.com/ritik-6mmbic/30min" rel="noopener">book directly</a>.</span>
