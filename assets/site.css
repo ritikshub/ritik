@@ -520,15 +520,21 @@ main{ flex:1 0 auto; }
   transition:background-color var(--slow) var(--quint), border-color var(--slow) var(--quint);
 }
 .cal-wrap[data-live="0"]{ display:none; }
-/* Cal.com prints its own name under the calendar. the free plan cannot
-   remove it, so it is veiled instead: a wash of the panel colour lies over
-   that strip, leaving the name a faint trace. the veil lets clicks through. */
-.cal-wrap{ position:relative; }
-.cal-wrap::after{
-  content:''; position:absolute; left:var(--sp-md); right:var(--sp-md);
-  bottom:var(--sp-md); height:56px; pointer-events:none;
-  background:color-mix(in oklch, var(--paper-2) 90%, transparent);
-  transition:background-color var(--slow) var(--quint);
+/* Cal.com prints its own name in a strip under the calendar, and the free
+   plan cannot remove it. in its wide layout (frame 768px and up, Cal.com's
+   own switch) the strip is the last 78px of the iframe, so it is cut off:
+   clipped out of sight and out of reach, and the frame pulled up over the
+   gap. the narrow layout prints no strip, so nothing is cut there. if
+   Cal.com ever changes that strip, this number moves. */
+.cal-wrap{ container-type:inline-size; }
+@container (min-width:768px){
+  .cal-wrap > cal-inline{ clip-path:inset(0 0 78px 0); margin-bottom:-78px; }
+}
+/* on a phone, Cal.com draws its own card, and our double line around it
+   left the calendar 281px wide in a frame within a frame. there the card
+   stands alone, full width, and its border is already our hairline. */
+@media (max-width:560px){
+  .cal-wrap{ padding:0; margin:0; background:none; border:0; outline:0; }
 }
 .cal-note{ font-size:.84rem; color:var(--ink-3); max-width:60ch; margin-top:var(--sp-md); }
 .cal-note a{ color:var(--ink-2); text-underline-offset:3px; text-decoration-color:var(--hair); }
