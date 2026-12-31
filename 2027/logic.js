@@ -42,7 +42,7 @@ export function dayItems(records, day, today) {
       done: !!records[tickId(h.id, day)]?.on,
     }));
   // Going to the gym counts once a day. A day without it is not held against you.
-  const gym = liftsOn(records, day).length
+  const gym = gymDays(records).has(day)
     ? [{ kind: 'gym', id: `gym:${day}`, title: 'Fitness', done: true }]
     : [];
   return { todos, habits, all: [...todos, ...habits, ...gym] };
@@ -71,9 +71,8 @@ export function points(records) {
   const ticks = live(records, 'tick').filter((t) => t.on).length;
   const goals = new Set(live(records, 'goal').map((g) => g.id));
   const steps = live(records, 'step').filter((s) => s.done && goals.has(s.goal)).length;
-  const gymDays = new Set(live(records, 'lift').map((l) => l.date)).size;
   const books = live(records, 'book').filter((b) => b.done).length;
-  return (todos + ticks + steps + gymDays + books) * 10;
+  return (todos + ticks + steps + gymDays(records).size + books) * 10;
 }
 
 export const level = (pts) => 1 + Math.floor(pts / 100);
@@ -90,6 +89,12 @@ export function yearProgress(records) {
   const total = steps.length;
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
 }
+
+// The days you went: you said yes, or you logged an exercise.
+export const gymDays = (records) => new Set([
+  ...live(records, 'gym').filter((g) => g.went).map((g) => g.date),
+  ...live(records, 'lift').map((l) => l.date),
+]);
 
 export const liftsOn = (records, day) =>
   live(records, 'lift').filter((l) => l.date === day).sort(byAge);

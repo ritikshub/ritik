@@ -5,6 +5,7 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
   --t-small: 0.875rem; --t-body: 1.0625rem; --t-title: 1.375rem; --t-big: 1.875rem; --t-hero: 3.25rem;
   --rose: oklch(0.56 0.15 8);
+  --went: oklch(0.56 0.14 148);
   --gold: oklch(0.86 0.14 85);
   --side: 184px;
 }
@@ -243,6 +244,25 @@ body[data-phase='night'] .snow { fill: oklch(0.62 0.05 285); }
 .priority h2 { color: var(--rose); font-size: var(--t-body); margin-bottom: var(--s2); }
 .priority .items li { border: 0; font: 400 var(--t-title) var(--display); }
 .priority form input { font: 400 var(--t-title) var(--display); }
+
+.daily { padding: var(--s4) 0; }
+.ask { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); }
+.ask p { font: 400 var(--t-title) var(--display); margin-right: auto; }
+.ask [role='group'] { display: flex; gap: var(--s2); }
+.ask button { min-width: 72px; border: 2px solid var(--rule); border-radius: 99px; font-weight: 800; }
+.ask button.yes[aria-pressed='true'] { background: var(--went); border-color: var(--went); color: var(--paper); }
+.ask button.no[aria-pressed='true'] { background: var(--rose); border-color: var(--rose); color: var(--paper); }
+.ask button:disabled { cursor: default; }
+.ask button:disabled[aria-pressed='false'] { opacity: 0.4; }
+
+.gym-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s2); justify-items: center; max-width: 440px; margin: 0 auto; }
+.gym-month b { font-size: var(--t-small); color: var(--muted); }
+.gym-month button { width: 100%; max-width: 46px; aspect-ratio: 1; padding: 0; border-radius: 50%; background: var(--rule); font-variant-numeric: tabular-nums; }
+.gym-month button.went { background: var(--went); color: var(--paper); font-weight: 800; }
+.gym-month button.missed { background: color-mix(in oklab, var(--rose) 30%, var(--paper)); }
+.gym-month button.now { box-shadow: inset 0 0 0 2px var(--ink); }
+.gym-month button.picked { outline: 2px solid var(--ink); outline-offset: 2px; }
+.gym-month button:disabled { background: transparent; color: var(--muted); cursor: default; }
 
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); column-gap: var(--s7); }
 

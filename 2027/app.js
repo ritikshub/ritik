@@ -20,6 +20,7 @@ const today = () => L.dayKey(new Date());
 const ui = {
   day: null, // null follows the real today
   gymDay: null,
+  gymMonth: null,
   month: null,
   picked: null,
   editing: null,
@@ -251,6 +252,7 @@ function todayPage() {
       priority
         ? h('ul', { class: 'items' }, itemRow(priority, day))
         : adder('priority', 'What matters most?', 'Set', (title) => addTodo(title, day, true))),
+    day <= now && h('section', { class: 'daily' }, gymAsk(day)),
     h('div', { class: 'columns' },
       part('To-dos', doneCount(others),
         list(others, day, 'Nothing else yet. Write it below.'),
@@ -357,16 +359,71 @@ function liftForm(day, known) {
     h('datalist', { id: 'exercises' }, known.map((e) => h('option', { value: e.name }))));
 }
 
+// Yes, no, or not answered. Pressing the chosen one again clears it.
+function gymAsk(day) {
+  const id = `gym:${day}`;
+  const logged = L.liftsOn(records, day).length > 0;
+  const went = logged ? true : records[id]?.went ?? null;
+  const answer = (value) => {
+    put({ ...records[id], id, type: 'gym', date: day, went: went === value ? null : value });
+    render(true);
+  };
+  const choice = (label, value) => h('button', {
+    type: 'button', class: value ? 'yes' : 'no', 'aria-pressed': String(went === value),
+    disabled: logged, onclick: () => answer(value),
+  }, label);
+  const when = day === today() ? 'today' : `on ${nice(day, { day: 'numeric', month: 'short' })}`;
+  return h('div', { class: 'ask' },
+    h('p', {}, `Did you go to the gym ${when}?`),
+    h('div', { role: 'group', 'aria-label': `Gym ${when}` }, choice('Yes', true), choice('No', false)),
+    logged && h('small', { class: 'muted' }, 'Counted from your workout log.'));
+}
+
+function gymCalendar(day) {
+  const now = today();
+  const month = ui.gymMonth || day.slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const went = L.gymDays(records);
+  const count = [...went].filter((d) => d.startsWith(month)).length;
+  const move = (n) => {
+    ui.gymMonth = L.dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7);
+    render(true);
+  };
+  return h('section', { class: 'part' },
+    h('header', { class: 'months' },
+      h('h2', {}, `${MONTHS[m - 1]} ${y}`),
+      h('span', { class: 'muted' }, `${count} ${count === 1 ? 'day' : 'days'}`),
+      button('‹', () => move(-1), 'icon', 'Previous month'),
+      button('›', () => move(1), 'icon', 'Next month')),
+    h('div', { class: 'gym-month' },
+      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('b', {}, d)),
+      monthCells(y, m - 1).map((key) => {
+        if (!key) return h('span');
+        const state = went.has(key) ? 'went' : records[`gym:${key}`]?.went === false ? 'missed' : '';
+        const words = state === 'went' ? 'went' : state === 'missed' ? 'did not go' : 'no answer';
+        return h('button', {
+          type: 'button',
+          class: [state, key === now && 'now', key === day && 'picked'].filter(Boolean).join(' '),
+          disabled: key > now,
+          'aria-label': `${nice(key, { day: 'numeric', month: 'long' })}, ${words}`,
+          onclick: () => { ui.gymDay = key === now ? null : key; render(true); },
+        }, Number(key.slice(8)));
+      })));
+}
+
 function fitnessPage() {
   const now = today();
   const day = ui.gymDay || now;
   const known = L.exercises(records);
   const move = (to) => {
     ui.gymDay = to === now ? null : to;
+    ui.gymMonth = null;
     render(true);
   };
   const short = { day: 'numeric', month: 'short' };
   return [
+    h('section', { class: 'part' }, gymAsk(day > now ? now : day)),
+    gymCalendar(day > now ? now : day),
     h('section', { class: 'part' },
       h('header', { class: 'months' },
         button('‹', () => move(L.addDays(day, -1)), 'icon', 'Previous day'),
@@ -445,6 +502,7 @@ function calendarPage() {
   };
   const all = L.dayItems(records, picked, now).all.filter((i) => i.kind !== 'gym');
   const lifts = L.liftsOn(records, picked);
+  const gymmed = L.gymDays(records);
   const events = store.eventsOn(picked);
   return [
     part(null, null,
@@ -461,7 +519,7 @@ function calendarPage() {
             ...store.eventsOn(key).map((e) => ['event', e.title]),
             ...L.live(records, 'todo').filter((t) => (t.done || t.date) === key).map((t) => ['todo', t.title]),
           ];
-          if (L.liftsOn(records, key).length) titles.push(['todo', 'Fitness']);
+          if (gymmed.has(key)) titles.push(['todo', 'Fitness']);
           return h('button', {
             type: 'button',
             class: `cell${key === now ? ' now' : ''}${key === picked ? ' picked' : ''}`,
@@ -473,7 +531,7 @@ function calendarPage() {
         }))),
     part(nice(picked, { weekday: 'long', day: 'numeric', month: 'long' }), null,
       events.length > 0 && eventList(events),
-      lifts.length > 0 && h('p', {}, h('b', {}, 'Fitness: '), lifts.map((l) => l.name).join(', ')),
+      gymmed.has(picked) && h('p', {}, h('b', {}, 'Fitness: '), lifts.map((l) => l.name).join(', ') || 'went to the gym'),
       list(all, picked, 'Nothing planned.'),
       adder('cal-add', 'Add a to-do on this day', 'Add', (title) => addTodo(title, picked))),
   ];

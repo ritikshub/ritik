@@ -114,3 +114,18 @@ test('a finished book earns points', () => {
   const r = book({ id: 'k', type: 'book', title: 'k', done: '2027-02-01', u: 1 }, { id: 'l', type: 'book', title: 'l', done: null, u: 1 });
   assert.equal(L.points(r), 10);
 });
+
+const gym = (date, went) => ({ id: `gym:${date}`, type: 'gym', date, went, u: 1 });
+
+test('saying yes to the gym counts the day once, no or no answer counts nothing', () => {
+  const r = book(gym('2027-01-01', true), lift('a', '2027-01-01', 'Squat', 40), gym('2027-01-02', true), gym('2027-01-03', false));
+  assert.deepEqual([...L.gymDays(r)].sort(), ['2027-01-01', '2027-01-02']);
+  assert.equal(L.progress(r, '2027-01-02', '2027-01-03').done, 1);
+  assert.equal(L.progress(r, '2027-01-03', '2027-01-03').total, 0);
+  assert.equal(L.points(r), 20);
+});
+
+test('a logged workout means you went, whatever the answer says', () => {
+  const r = book(gym('2027-01-01', false), lift('a', '2027-01-01', 'Squat', 40));
+  assert.deepEqual([...L.gymDays(r)], ['2027-01-01']);
+});
