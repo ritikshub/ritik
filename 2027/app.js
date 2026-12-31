@@ -5,11 +5,11 @@ import { makeScene, climb } from './scene.js';
 const { records, put, newId } = store;
 
 const PAGES = [
-  ['today', 'Today', '☀'],
-  ['journey', 'Journey', '⛰'],
-  ['goals', 'Goals', '⚑'],
-  ['calendar', 'Calendar', '▦'],
-  ['year', 'Year', '⠿'],
+  ['today', 'Today', '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'],
+  ['journey', 'Journey', '<path d="M3 20 10 6l4 8 2-3 5 9Z"/>'],
+  ['goals', 'Goals', '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>'],
+  ['calendar', 'Calendar', '<path d="M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4"/>'],
+  ['year', 'Year', '<path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01"/>'],
 ];
 const PHASES = [['auto', 'Auto'], ['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -40,8 +40,16 @@ function h(tag, attrs = {}, ...children) {
 const nice = (key, options) => L.parseDay(key).toLocaleDateString('en-GB', options);
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
-const card = (title, extra, ...children) =>
-  h('section', { class: 'card' },
+function icon(paths) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = paths;
+  return svg;
+}
+
+const part = (title, extra, ...children) =>
+  h('section', { class: 'part' },
     title && h('header', {}, h('h2', {}, title), extra && h('span', { class: 'muted' }, extra)),
     ...children);
 
@@ -153,8 +161,6 @@ const go = (day) => {
 function todayHero() {
   const day = ui.day || today();
   const now = today();
-  const p = L.progress(records, day, now);
-  const pts = L.points(records);
   const chosen = localStorage.getItem('p27-phase') || 'auto';
   return [
     h('div', { class: 'intro' },
@@ -162,23 +168,27 @@ function todayHero() {
         button('‹', () => go(L.addDays(day, -1)), 'icon', 'Previous day'),
         h('span', {}, nice(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
         button('›', () => go(L.addDays(day, 1)), 'icon', 'Next day'),
-        day !== now && button('Today', () => go(now), 'chip')),
+        day !== now && button('Back to today', () => go(now), 'link')),
       h('h1', {}, greeting(), h('br'), 'Ritik'),
       h('p', {}, 'My word for 2027 is ',
         editable('word', records.word?.value || 'Unwritten', (value) => put({ id: 'word', type: 'word', value }), 'word'))),
-    h('div', { class: 'stats' },
-      h('div', { class: 'pills' },
-        h('span', {}, `🔥 ${L.streak(records, now)} day streak`),
-        h('span', {}, `${pts} points`),
-        h('span', {}, `Level ${L.level(pts)}`)),
-      h('div', { class: 'glass score' },
-        h('b', {}, `${p.pct}%`),
-        h('div', {}, h('strong', {}, `${p.done} of ${p.total} done`),
-          h('small', {}, !p.total ? 'Add something to climb.' : p.done === p.total ? 'You are at the top.' : `${p.total - p.done} more to the top.`))),
-      h('div', { class: 'glass phases', role: 'group', 'aria-label': 'Sky' },
-        PHASES.map(([id, label]) =>
-          button(label, () => { localStorage.setItem('p27-phase', id); render(true); }, chosen === id ? 'on' : '')))),
+    h('div', { class: 'phases', role: 'group', 'aria-label': 'Sky' },
+      PHASES.map(([id, label]) =>
+        button(label, () => { localStorage.setItem('p27-phase', id); render(true); }, chosen === id ? 'on' : ''))),
   ];
+}
+
+function tally(day) {
+  const now = today();
+  const p = L.progress(records, day, now);
+  const pts = L.points(records);
+  const run = L.streak(records, now);
+  const left = p.total - p.done;
+  return h('header', { class: 'tally' },
+    h('p', { class: 'climb' },
+      !p.total ? 'Add something to start climbing' : !left ? 'You are at the top' : `${left} more to the top`),
+    h('p', { class: 'muted' },
+      `${p.done} of ${p.total} done  ·  ${run} day streak  ·  ${pts} points  ·  level ${L.level(pts)}`));
 }
 
 function todayPage() {
@@ -186,8 +196,9 @@ function todayPage() {
   const now = today();
   const { todos, habits } = L.dayItems(records, day, now);
   const priority = todos.find((t) => t.priority);
+  const others = todos.filter((t) => t !== priority);
   const events = store.eventsOn(day);
-  const doneCount = (items) => `${items.filter((i) => i.done).length} of ${items.length} done`;
+  const doneCount = (items) => (items.length ? `${items.filter((i) => i.done).length} of ${items.length}` : null);
 
   const when = h('select', { id: 'quick-when', 'aria-label': 'When' },
     h('option', { value: 'shown' }, day === now ? 'Today' : 'This day'),
@@ -200,22 +211,24 @@ function todayPage() {
   });
 
   return [
-    h('div', { class: 'pair' },
-      card('Today’s priority', null, priority
+    tally(day),
+    h('section', { class: 'priority' },
+      h('h2', {}, day === now ? 'The one thing today' : 'The one thing'),
+      priority
         ? h('ul', { class: 'items' }, itemRow(priority, day))
-        : adder('priority', 'The one thing that matters most', 'Set', (title) => addTodo(title, day, true))),
-      card('Quick add', null,
+        : adder('priority', 'What matters most?', 'Set', (title) => addTodo(title, day, true))),
+    h('div', { class: 'columns' },
+      part('To-dos', doneCount(others),
+        list(others, day, 'Nothing else yet. Write it below.'),
         adder('quick', 'Add a to-do', 'Add', (title) => {
           const target = when.value === 'next' ? L.addDays(day, 1) : when.value === 'pick' ? date.value : day;
           addTodo(title, target);
-        }, when, date))),
-    card('To-dos', doneCount(todos.filter((t) => t !== priority)),
-      list(todos.filter((t) => t !== priority), day, 'Nothing else on the list.')),
-    card('Habits', doneCount(habits),
-      list(habits, day, 'No habits yet. Add the first one.'),
-      adder('habit', 'New habit', 'Add habit', (title) =>
-        put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null }))),
-    events.length > 0 && card('Meetings', null, eventList(events)),
+        }, when, date)),
+      part('Habits', doneCount(habits),
+        list(habits, day, 'Name one thing you want to do every day.'),
+        adder('habit', 'New habit', 'Add', (title) =>
+          put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null })))),
+    events.length > 0 && part('On the calendar', null, eventList(events)),
   ];
 }
 
@@ -223,7 +236,7 @@ function journeyPage() {
   const year = L.yearProgress(records);
   const goals = L.live(records, 'goal').sort((a, b) => a.at - b.at);
   return [
-    card('The year so far', `${year.done} of ${year.total} steps`,
+    part('The year so far', `${year.done} of ${year.total} steps`,
       goals.length
         ? h('div', {}, goals.map((g) => {
             const steps = L.goalSteps(records, g.id);
@@ -242,7 +255,7 @@ function goalCard(goal) {
   const month = h('select', { id: `month-${goal.id}`, 'aria-label': 'Month' },
     h('option', { value: '' }, 'Any month'),
     MONTHS.map((m, i) => h('option', { value: i + 1 }, m)));
-  return h('section', { class: 'card' },
+  return h('section', { class: 'part' },
     h('header', {},
       h('h2', {}, editable(goal.id, goal.title, (title) => change(goal.id, { title }))),
       h('span', { class: 'muted' }, `${steps.filter((s) => s.done).length} of ${steps.length}`),
@@ -262,7 +275,7 @@ function goalCard(goal) {
 
 function goalsPage() {
   return [
-    card('New goal', null, adder('goal', 'What do you want from 2027?', 'Add goal', (title) =>
+    part('New goal', null, adder('goal', 'What do you want from 2027?', 'Add goal', (title) =>
       put({ id: newId('goal'), type: 'goal', title }))),
     L.live(records, 'goal').sort((a, b) => a.at - b.at).map(goalCard),
   ];
@@ -290,8 +303,8 @@ function calendarPage() {
   const { all } = L.dayItems(records, picked, now);
   const events = store.eventsOn(picked);
   return [
-    card(null, null,
-      h('header', {},
+    part(null, null,
+      h('header', { class: 'months' },
         button('‹', () => move(-1), 'icon', 'Previous month'),
         h('h2', {}, `${MONTHS[m - 1]} ${y}`),
         button('›', () => move(1), 'icon', 'Next month')),
@@ -313,7 +326,7 @@ function calendarPage() {
             titles.slice(0, 2).map(([kind, t]) => h('i', { class: kind }, t)),
             titles.length > 2 && h('small', {}, `+${titles.length - 2}`));
         }))),
-    card(nice(picked, { weekday: 'long', day: 'numeric', month: 'long' }), null,
+    part(nice(picked, { weekday: 'long', day: 'numeric', month: 'long' }), null,
       events.length > 0 && eventList(events),
       list(all, picked, 'Nothing planned.'),
       adder('cal-add', 'Add a to-do on this day', 'Add', (title) => addTodo(title, picked))),
@@ -323,7 +336,7 @@ function calendarPage() {
 function yearPage() {
   const now = today();
   return [
-    card('2027', 'Darker means more done',
+    part('2027', 'Darker means more done',
       h('div', { class: 'year' }, MONTHS.map((name, m) =>
         h('div', {},
           h('h3', {}, name),
@@ -337,7 +350,7 @@ function yearPage() {
               onclick: () => { location.hash = 'today'; go(key); },
             });
           })))))),
-    card('Your data', null,
+    part('Your data', null,
       h('div', { class: 'row' },
         button('Download backup', store.backup, 'primary'),
         !store.locked() && button(ui.sure === 'lock' ? `Sure? ${store.unsynced()} changes not synced` : 'Lock this device', () => {
@@ -356,7 +369,7 @@ const content = h('div', { class: 'content' });
 const saved = h('small', { class: 'saved', role: 'status' });
 const nav = h('nav', { class: 'glass' },
   h('div', { class: 'logo' }, '2027'),
-  PAGES.map(([id, label, icon]) => h('a', { href: `#${id}` }, h('i', { 'aria-hidden': 'true' }, icon), h('span', {}, label))),
+  PAGES.map(([id, label, paths]) => h('a', { href: `#${id}` }, icon(paths), h('span', {}, label))),
   saved);
 
 function showStatus() {
@@ -372,9 +385,10 @@ const page = () => {
 function lockScreen() {
   const input = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Passcode', placeholder: 'Passcode' });
   const error = h('p', { class: 'error', role: 'alert' });
+  const sky = makeScene();
   root.replaceChildren(h('main', { class: 'lock' },
-    h('form', {
-      class: 'card',
+    h('div', { class: 'hero' }, sky),
+    h('div', { class: 'content' }, h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
         if (!input.value) return;
@@ -384,7 +398,8 @@ function lockScreen() {
           store.loadEvents();
         }
       },
-    }, h('div', { class: 'logo' }, '2027'), input, h('button', { class: 'primary' }, 'Open'), error)));
+    }, h('div', { class: 'logo' }, '2027'), input, h('button', { class: 'primary' }, 'Open'), error))));
+  climb(sky, 0);
 }
 
 // A redraw that nobody asked for must not wipe what is being typed.
