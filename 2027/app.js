@@ -8,7 +8,7 @@ const PAGES = [
   ['today', 'Today', '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'],
   ['journey', 'Journey', '<path d="M3 20 10 6l4 8 2-3 5 9Z"/>'],
   ['goals', 'Goals', '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>'],
-  ['gym', 'Gym', '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'],
+  ['fitness', 'Fitness', '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'],
   ['books', 'Books', '<path d="M12 6C10 4 7 4 4 5v13c3-1 6-1 8 1 2-2 5-2 8-1V5c-3-1-6-1-8 1v13"/>'],
   ['calendar', 'Calendar', '<path d="M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4"/>'],
   ['year', 'Year', '<path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01"/>'],
@@ -231,7 +231,7 @@ function todayPage() {
         list(habits, day, 'Name one thing you want to do every day.'),
         adder('habit', 'New habit', 'Add', (title) =>
           put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null })))),
-    L.liftsOn(records, day).length > 0 && part('Gym', h('a', { href: '#gym' }, 'Open log'), liftList(day)),
+    L.liftsOn(records, day).length > 0 && part('Fitness', h('a', { href: '#fitness' }, 'Open log'), liftList(day)),
     events.length > 0 && part('On the calendar', null, eventList(events)),
   ];
 }
@@ -323,7 +323,7 @@ function liftForm(day, known) {
     h('datalist', { id: 'exercises' }, known.map((e) => h('option', { value: e.name }))));
 }
 
-function gymPage() {
+function fitnessPage() {
   const now = today();
   const day = ui.gymDay || now;
   const known = L.exercises(records);
@@ -407,7 +407,7 @@ function calendarPage() {
             ...store.eventsOn(key).map((e) => ['event', e.title]),
             ...L.live(records, 'todo').filter((t) => (t.done || t.date) === key).map((t) => ['todo', t.title]),
           ];
-          if (L.liftsOn(records, key).length) titles.push(['todo', 'Gym']);
+          if (L.liftsOn(records, key).length) titles.push(['todo', 'Fitness']);
           return h('button', {
             type: 'button',
             class: `cell${key === now ? ' now' : ''}${key === picked ? ' picked' : ''}`,
@@ -419,7 +419,7 @@ function calendarPage() {
         }))),
     part(nice(picked, { weekday: 'long', day: 'numeric', month: 'long' }), null,
       events.length > 0 && eventList(events),
-      lifts.length > 0 && h('p', {}, h('b', {}, 'Gym: '), lifts.map((l) => l.name).join(', ')),
+      lifts.length > 0 && h('p', {}, h('b', {}, 'Fitness: '), lifts.map((l) => l.name).join(', ')),
       list(all, picked, 'Nothing planned.'),
       adder('cal-add', 'Add a to-do on this day', 'Add', (title) => addTodo(title, picked))),
   ];
@@ -517,7 +517,7 @@ function render(asked = false) {
     h('h1', {}, name),
     current === 'journey' && h('p', {}, 'Every goal step takes you higher.'))].flat());
 
-  const views = { today: todayPage, journey: journeyPage, goals: goalsPage, gym: gymPage, books: booksPage, calendar: calendarPage, year: yearPage };
+  const views = { today: todayPage, journey: journeyPage, goals: goalsPage, fitness: fitnessPage, books: booksPage, calendar: calendarPage, year: yearPage };
   // Nobody asked for this redraw, so choices made but not yet submitted stay.
   const chosen = asked ? [] : [...content.querySelectorAll('select[id], input[id]:not([type=checkbox])')].map((el) => [el.id, el.value]);
   content.replaceChildren(...[views[current]()].flat(2).filter(Boolean));

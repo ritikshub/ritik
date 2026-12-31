@@ -43,7 +43,7 @@ export function dayItems(records, day, today) {
     }));
   // Going to the gym counts once a day. A day without it is not held against you.
   const gym = liftsOn(records, day).length
-    ? [{ kind: 'gym', id: `gym:${day}`, title: 'Gym', done: true }]
+    ? [{ kind: 'gym', id: `gym:${day}`, title: 'Fitness', done: true }]
     : [];
   return { todos, habits, all: [...todos, ...habits, ...gym] };
 }
