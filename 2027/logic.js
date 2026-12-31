@@ -41,7 +41,11 @@ export function dayItems(records, day, today) {
       kind: 'habit', id: h.id, title: h.title,
       done: !!records[tickId(h.id, day)]?.on,
     }));
-  return { todos, habits, all: [...todos, ...habits] };
+  // Going to the gym counts once a day. A day without it is not held against you.
+  const gym = liftsOn(records, day).length
+    ? [{ kind: 'gym', id: `gym:${day}`, title: 'Gym', done: true }]
+    : [];
+  return { todos, habits, all: [...todos, ...habits, ...gym] };
 }
 
 export function progress(records, day, today) {
@@ -67,7 +71,9 @@ export function points(records) {
   const ticks = live(records, 'tick').filter((t) => t.on).length;
   const goals = new Set(live(records, 'goal').map((g) => g.id));
   const steps = live(records, 'step').filter((s) => s.done && goals.has(s.goal)).length;
-  return (todos + ticks + steps) * 10;
+  const gymDays = new Set(live(records, 'lift').map((l) => l.date)).size;
+  const books = live(records, 'book').filter((b) => b.done).length;
+  return (todos + ticks + steps + gymDays + books) * 10;
 }
 
 export const level = (pts) => 1 + Math.floor(pts / 100);
@@ -83,6 +89,22 @@ export function yearProgress(records) {
   const done = steps.filter((s) => s.done).length;
   const total = steps.length;
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
+}
+
+export const liftsOn = (records, day) =>
+  live(records, 'lift').filter((l) => l.date === day).sort(byAge);
+
+// One entry per exercise name, most recently done first.
+export function exercises(records) {
+  const found = new Map();
+  const oldestFirst = live(records, 'lift').sort((a, b) => a.date.localeCompare(b.date) || byAge(a, b));
+  for (const lift of oldestFirst) {
+    const key = lift.name.trim().toLowerCase();
+    const best = found.get(key)?.best;
+    const beats = !best || lift.weight > best.weight || (lift.weight === best.weight && lift.reps > best.reps);
+    found.set(key, { name: lift.name.trim(), last: lift, best: beats ? lift : best });
+  }
+  return [...found.values()].sort((a, b) => b.last.date.localeCompare(a.last.date));
 }
 
 // Newest change wins. Returns true when the incoming record replaced ours.

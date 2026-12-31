@@ -92,3 +92,25 @@ test('an all-day event keeps its date', () => {
   );
   assert.deepEqual(found, [{ title: 'Holiday', allDay: true, day: '2027-01-26', endDay: '2027-01-27' }]);
 });
+
+const lift = (id, date, name, weight, reps = 10) => ({ id, type: 'lift', date, name, sets: 3, reps, weight, at: id.length, u: 1 });
+
+test('a gym day adds one done item, however many exercises, and rest days add none', () => {
+  const r = book(lift('a', '2027-01-01', 'Squat', 40), lift('bb', '2027-01-01', 'Bench press', 30));
+  assert.deepEqual(L.progress(r, '2027-01-01', '2027-01-02'), { done: 1, total: 1, pct: 100 });
+  assert.equal(L.progress(r, '2027-01-02', '2027-01-02').total, 0);
+  assert.equal(L.points(r), 10);
+});
+
+test('each exercise keeps its last and best', () => {
+  const r = book(lift('a', '2027-01-01', 'Squat', 50), lift('bb', '2027-01-08', 'squat ', 45));
+  const [squat, ...rest] = L.exercises(r);
+  assert.equal(rest.length, 0);
+  assert.equal(squat.last.weight, 45);
+  assert.equal(squat.best.weight, 50);
+});
+
+test('a finished book earns points', () => {
+  const r = book({ id: 'k', type: 'book', title: 'k', done: '2027-02-01', u: 1 }, { id: 'l', type: 'book', title: 'l', done: null, u: 1 });
+  assert.equal(L.points(r), 10);
+});

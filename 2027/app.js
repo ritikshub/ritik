@@ -8,6 +8,8 @@ const PAGES = [
   ['today', 'Today', '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'],
   ['journey', 'Journey', '<path d="M3 20 10 6l4 8 2-3 5 9Z"/>'],
   ['goals', 'Goals', '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>'],
+  ['gym', 'Gym', '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'],
+  ['books', 'Books', '<path d="M12 6C10 4 7 4 4 5v13c3-1 6-1 8 1 2-2 5-2 8-1V5c-3-1-6-1-8 1v13"/>'],
   ['calendar', 'Calendar', '<path d="M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4"/>'],
   ['year', 'Year', '<path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01"/>'],
 ];
@@ -17,6 +19,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const today = () => L.dayKey(new Date());
 const ui = {
   day: null, // null follows the real today
+  gymDay: null,
   month: null,
   picked: null,
   editing: null,
@@ -228,6 +231,7 @@ function todayPage() {
         list(habits, day, 'Name one thing you want to do every day.'),
         adder('habit', 'New habit', 'Add', (title) =>
           put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null })))),
+    L.liftsOn(records, day).length > 0 && part('Gym', h('a', { href: '#gym' }, 'Open log'), liftList(day)),
     events.length > 0 && part('On the calendar', null, eventList(events)),
   ];
 }
@@ -281,6 +285,91 @@ function goalsPage() {
   ];
 }
 
+const lifted = (l) => `${l.sets} × ${l.reps}${l.weight ? ` at ${l.weight} kg` : ''}`;
+
+const liftList = (day) =>
+  h('ul', { class: 'items' }, L.liftsOn(records, day).map((l) =>
+    h('li', {},
+      h('span', { class: 'editable' }, l.name),
+      h('small', {}, lifted(l)),
+      remover(l.id, () => change(l.id, { del: true })))));
+
+function liftForm(day, known) {
+  const field = (id, label, attrs) => h('input', { id, placeholder: label, 'aria-label': label, autocomplete: 'off', ...attrs });
+  const name = field('lift-name', 'Exercise', { list: 'exercises', maxlength: 60, required: true, class: 'wide' });
+  const sets = field('lift-sets', 'Sets', { type: 'number', min: 1, max: 50, required: true });
+  const reps = field('lift-reps', 'Reps', { type: 'number', min: 1, max: 1000, required: true });
+  const weight = field('lift-kg', 'kg', { type: 'number', min: 0, max: 1000, step: 'any' });
+  // Picking an exercise done before fills in what was lifted last time.
+  name.addEventListener('change', () => {
+    const last = known.find((e) => e.name.toLowerCase() === name.value.trim().toLowerCase())?.last;
+    if (!last) return;
+    sets.value = last.sets;
+    reps.value = last.reps;
+    weight.value = last.weight || '';
+  });
+  return h('form', {
+    class: 'row lift',
+    onsubmit: (e) => {
+      e.preventDefault();
+      if (!name.value.trim()) return;
+      put({
+        id: newId('lift'), type: 'lift', date: day, name: name.value.trim(),
+        sets: Number(sets.value), reps: Number(reps.value), weight: Number(weight.value) || 0,
+      });
+      render(true);
+    },
+  }, name, sets, reps, weight, h('button', { class: 'primary' }, 'Add'),
+    h('datalist', { id: 'exercises' }, known.map((e) => h('option', { value: e.name }))));
+}
+
+function gymPage() {
+  const now = today();
+  const day = ui.gymDay || now;
+  const known = L.exercises(records);
+  const move = (to) => {
+    ui.gymDay = to === now ? null : to;
+    render(true);
+  };
+  const short = { day: 'numeric', month: 'short' };
+  return [
+    h('section', { class: 'part' },
+      h('header', { class: 'months' },
+        button('‹', () => move(L.addDays(day, -1)), 'icon', 'Previous day'),
+        h('h2', {}, day === now ? 'Today’s workout' : nice(day, { weekday: 'long', day: 'numeric', month: 'long' })),
+        button('›', () => move(L.addDays(day, 1)), 'icon', 'Next day')),
+      L.liftsOn(records, day).length ? liftList(day) : h('p', { class: 'muted' }, 'Nothing logged. Add your first exercise.'),
+      day > now ? h('p', { class: 'muted' }, 'This day has not come yet.') : liftForm(day, known)),
+    known.length > 0 && part('Your exercises', null,
+      h('ul', { class: 'items' }, known.map((e) =>
+        h('li', {},
+          h('span', { class: 'editable' }, e.name),
+          h('small', {}, `Last ${lifted(e.last)}, ${nice(e.last.date, short)}`),
+          h('small', {}, `Best ${lifted(e.best)}`))))),
+  ];
+}
+
+function booksPage() {
+  const books = L.live(records, 'book').sort((a, b) => a.at - b.at);
+  const unread = books.filter((b) => !b.done);
+  const read = books.filter((b) => b.done).sort((a, b) => b.done.localeCompare(a.done));
+  const row = (b) => {
+    const box = h('input', { type: 'checkbox', 'aria-label': `Finished ${b.title}`, onchange: () => { change(b.id, { done: b.done ? null : today() }); render(true); } });
+    box.checked = !!b.done;
+    return h('li', { class: b.done ? 'done' : '' },
+      box,
+      editable(b.id, b.title, (title) => change(b.id, { title })),
+      b.done && h('small', {}, nice(b.done, { day: 'numeric', month: 'short', year: 'numeric' })),
+      remover(b.id, () => change(b.id, { del: true })));
+  };
+  return [
+    part('To read', `${read.filter((b) => b.done.startsWith('2027')).length} finished in 2027`,
+      unread.length ? h('ul', { class: 'items' }, unread.map(row)) : h('p', { class: 'muted' }, 'Name a book you want to read.'),
+      adder('book', 'Book name', 'Add', (title) => put({ id: newId('book'), type: 'book', title, done: null }))),
+    read.length > 0 && part('Finished', null, h('ul', { class: 'items' }, read.map(row))),
+  ];
+}
+
 // Monday-first cells for a month, padded with nulls.
 function monthCells(year, month) {
   const lead = (new Date(year, month, 1).getDay() + 6) % 7;
@@ -300,7 +389,8 @@ function calendarPage() {
     ui.month = L.dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7);
     render(true);
   };
-  const { all } = L.dayItems(records, picked, now);
+  const all = L.dayItems(records, picked, now).all.filter((i) => i.kind !== 'gym');
+  const lifts = L.liftsOn(records, picked);
   const events = store.eventsOn(picked);
   return [
     part(null, null,
@@ -317,6 +407,7 @@ function calendarPage() {
             ...store.eventsOn(key).map((e) => ['event', e.title]),
             ...L.live(records, 'todo').filter((t) => (t.done || t.date) === key).map((t) => ['todo', t.title]),
           ];
+          if (L.liftsOn(records, key).length) titles.push(['todo', 'Gym']);
           return h('button', {
             type: 'button',
             class: `cell${key === now ? ' now' : ''}${key === picked ? ' picked' : ''}`,
@@ -328,6 +419,7 @@ function calendarPage() {
         }))),
     part(nice(picked, { weekday: 'long', day: 'numeric', month: 'long' }), null,
       events.length > 0 && eventList(events),
+      lifts.length > 0 && h('p', {}, h('b', {}, 'Gym: '), lifts.map((l) => l.name).join(', ')),
       list(all, picked, 'Nothing planned.'),
       adder('cal-add', 'Add a to-do on this day', 'Add', (title) => addTodo(title, picked))),
   ];
@@ -425,9 +517,9 @@ function render(asked = false) {
     h('h1', {}, name),
     current === 'journey' && h('p', {}, 'Every goal step takes you higher.'))].flat());
 
-  const views = { today: todayPage, journey: journeyPage, goals: goalsPage, calendar: calendarPage, year: yearPage };
+  const views = { today: todayPage, journey: journeyPage, goals: goalsPage, gym: gymPage, books: booksPage, calendar: calendarPage, year: yearPage };
   // Nobody asked for this redraw, so choices made but not yet submitted stay.
-  const chosen = asked ? [] : [...content.querySelectorAll('select[id], input[type=date]')].map((el) => [el.id, el.value]);
+  const chosen = asked ? [] : [...content.querySelectorAll('select[id], input[id]:not([type=checkbox])')].map((el) => [el.id, el.value]);
   content.replaceChildren(...[views[current]()].flat(2).filter(Boolean));
   for (const [id, value] of chosen) {
     const el = document.getElementById(id);

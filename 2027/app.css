@@ -193,6 +193,8 @@ body[data-phase='night'] .snow { fill: oklch(0.62 0.05 285); }
 
 .row { display: flex; gap: var(--s3); flex-wrap: wrap; align-items: center; margin-top: var(--s3); }
 .row input:not([type='date']) { flex: 1 1 140px; }
+.row.lift input[type='number'] { flex: 1 1 64px; width: 64px; }
+.row.lift input.wide { flex: 3 1 180px; }
 
 ul { list-style: none; margin: 0; padding: 0; }
 .items li { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s1) 0; border-bottom: 1px solid var(--rule); }
@@ -253,7 +255,8 @@ progress::-moz-progress-bar { background: var(--rose); }
     border-top: 1.5px solid var(--rule);
   }
   nav .logo { display: none; }
-  nav a { flex-direction: column; gap: 2px; padding: var(--s1) var(--s2); border-radius: 12px; font-size: 0.8125rem; }
+  nav { padding-inline: var(--s1); }
+  nav a { flex: 1; min-width: 0; flex-direction: column; gap: 2px; padding: var(--s1) 0; border-radius: 12px; font-size: 0.75rem; }
   .saved { position: fixed; right: var(--s3); bottom: calc(76px + env(safe-area-inset-bottom)); margin: 0; background: var(--paper); border-radius: 99px; }
   .saved[data-quiet] { display: none; }
   main { margin-left: 0; }
@@ -264,6 +267,7 @@ progress::-moz-progress-bar { background: var(--rose); }
   .hero-text { padding: var(--s4) var(--s4) 0; }
   .content { width: 100%; padding: var(--s1) var(--s4) 120px; }
   .part { padding: var(--s5) 0; }
+  .row.lift input.wide { flex-basis: 100%; }
   input:not([type='checkbox']), select { font-size: 1.0625rem; }
   .cell { min-height: 52px; align-items: center; }
   .cell > span { align-self: center; }
