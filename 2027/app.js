@@ -1,0 +1,472 @@
+import * as L from './logic.js';
+import * as store from './store.js';
+import { makeScene, climb } from './scene.js';
+
+const { records, put, newId } = store;
+
+const PAGES = [
+  ['today', 'Today', '☀'],
+  ['journey', 'Journey', '⛰'],
+  ['goals', 'Goals', '⚑'],
+  ['calendar', 'Calendar', '▦'],
+  ['year', 'Year', '⠿'],
+];
+const PHASES = [['auto', 'Auto'], ['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const today = () => L.dayKey(new Date());
+const ui = {
+  day: null, // null follows the real today
+  month: null,
+  picked: null,
+  editing: null,
+  sure: null,
+};
+
+/* ---------- small DOM helpers ---------- */
+
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat().filter((c) => c !== false && c != null));
+  return el;
+}
+
+const nice = (key, options) => L.parseDay(key).toLocaleDateString('en-GB', options);
+const clock = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+const card = (title, extra, ...children) =>
+  h('section', { class: 'card' },
+    title && h('header', {}, h('h2', {}, title), extra && h('span', { class: 'muted' }, extra)),
+    ...children);
+
+const button = (label, onclick, cls = '', title) =>
+  h('button', { type: 'button', class: cls, onclick, title, 'aria-label': title }, label);
+
+// A form with one text field. `id` lets focus return to it after a redraw.
+function adder(id, placeholder, label, submit, ...more) {
+  const input = h('input', { id, placeholder, maxlength: 200, autocomplete: 'off', 'aria-label': placeholder });
+  return h('form', {
+    class: 'row',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const title = input.value.trim();
+      if (!title) return;
+      input.value = '';
+      submit(title, e.target);
+      render(true);
+    },
+  }, input, ...more, h('button', { class: 'primary' }, label));
+}
+
+// A title that turns into a text field when its pencil is pressed.
+function editable(key, value, save, cls = '') {
+  if (ui.editing !== key) {
+    return h('span', { class: `editable ${cls}` },
+      h('span', {}, value),
+      button('✎', () => { ui.editing = key; render(true); document.getElementById('edit')?.focus(); }, 'icon', 'Edit'));
+  }
+  const input = h('input', { id: 'edit', value, maxlength: 200, 'aria-label': 'Edit' });
+  const done = (keep) => {
+    if (ui.editing !== key) return;
+    ui.editing = null;
+    const next = input.value.trim();
+    if (keep && next && next !== value) save(next);
+    render(true);
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') done(true);
+    if (e.key === 'Escape') done(false);
+  });
+  input.addEventListener('blur', () => done(true));
+  return input;
+}
+
+// Deleting takes two presses.
+function remover(key, act, label = 'Remove') {
+  const sure = ui.sure === key;
+  return button(sure ? 'Sure?' : '×', () => {
+    if (sure) { ui.sure = null; act(); } else ui.sure = key;
+    render(true);
+  }, sure ? 'danger' : 'icon', label);
+}
+
+/* ---------- actions ---------- */
+
+const change = (id, patch) => put({ ...records[id], ...patch });
+
+const addTodo = (title, date, priority = false) =>
+  put({ id: newId('todo'), type: 'todo', title, date, done: null, priority });
+
+function toggle(item, day) {
+  if (item.kind === 'todo') change(item.id, { done: item.done ? null : day });
+  else put({ ...records[L.tickId(item.id, day)], id: L.tickId(item.id, day), type: 'tick', habit: item.id, date: day, on: !item.done });
+  render(true);
+}
+
+function itemRow(item, day) {
+  const future = day > today();
+  const box = h('input', { type: 'checkbox', disabled: future, 'aria-label': item.title, onchange: () => toggle(item, day) });
+  box.checked = item.done;
+  const carried = item.kind === 'todo' && !item.done && item.date < day;
+  return h('li', { class: item.done ? 'done' : '' },
+    box,
+    editable(item.id, item.title, (title) => change(item.id, { title })),
+    carried && h('small', {}, `from ${nice(item.date, { day: 'numeric', month: 'short' })}`),
+    remover(item.id, () => change(item.id, item.kind === 'todo' ? { del: true } : { to: today() })));
+}
+
+const list = (items, day, empty) =>
+  items.length ? h('ul', { class: 'items' }, items.map((i) => itemRow(i, day))) : h('p', { class: 'muted' }, empty);
+
+const eventList = (events) =>
+  h('ul', { class: 'events' }, events.map((e) =>
+    h('li', {}, h('b', {}, e.allDay ? 'All day' : clock(e.start)), h('span', {}, e.title))));
+
+/* ---------- pages ---------- */
+
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning,';
+  return hour < 17 ? 'Good afternoon,' : 'Good evening,';
+}
+
+function phase() {
+  const choice = localStorage.getItem('p27-phase') || 'auto';
+  if (choice !== 'auto') return choice;
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 8) return 'dawn';
+  if (hour >= 8 && hour < 17) return 'day';
+  return hour >= 17 && hour < 20 ? 'dusk' : 'night';
+}
+
+const go = (day) => {
+  ui.day = day === today() ? null : day;
+  render(true);
+};
+
+function todayHero() {
+  const day = ui.day || today();
+  const now = today();
+  const p = L.progress(records, day, now);
+  const pts = L.points(records);
+  const chosen = localStorage.getItem('p27-phase') || 'auto';
+  return [
+    h('div', { class: 'intro' },
+      h('div', { class: 'dates' },
+        button('‹', () => go(L.addDays(day, -1)), 'icon', 'Previous day'),
+        h('span', {}, nice(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
+        button('›', () => go(L.addDays(day, 1)), 'icon', 'Next day'),
+        day !== now && button('Today', () => go(now), 'chip')),
+      h('h1', {}, greeting(), h('br'), 'Ritik'),
+      h('p', {}, 'My word for 2027 is ',
+        editable('word', records.word?.value || 'Unwritten', (value) => put({ id: 'word', type: 'word', value }), 'word'))),
+    h('div', { class: 'stats' },
+      h('div', { class: 'pills' },
+        h('span', {}, `🔥 ${L.streak(records, now)} day streak`),
+        h('span', {}, `${pts} points`),
+        h('span', {}, `Level ${L.level(pts)}`)),
+      h('div', { class: 'glass score' },
+        h('b', {}, `${p.pct}%`),
+        h('div', {}, h('strong', {}, `${p.done} of ${p.total} done`),
+          h('small', {}, !p.total ? 'Add something to climb.' : p.done === p.total ? 'You are at the top.' : `${p.total - p.done} more to the top.`))),
+      h('div', { class: 'glass phases', role: 'group', 'aria-label': 'Sky' },
+        PHASES.map(([id, label]) =>
+          button(label, () => { localStorage.setItem('p27-phase', id); render(true); }, chosen === id ? 'on' : '')))),
+  ];
+}
+
+function todayPage() {
+  const day = ui.day || today();
+  const now = today();
+  const { todos, habits } = L.dayItems(records, day, now);
+  const priority = todos.find((t) => t.priority);
+  const events = store.eventsOn(day);
+  const doneCount = (items) => `${items.filter((i) => i.done).length} of ${items.length} done`;
+
+  const when = h('select', { id: 'quick-when', 'aria-label': 'When' },
+    h('option', { value: 'shown' }, day === now ? 'Today' : 'This day'),
+    h('option', { value: 'next' }, day === now ? 'Tomorrow' : 'Day after'),
+    h('option', { value: 'pick' }, 'Pick a date'));
+  const date = h('input', { type: 'date', id: 'quick-date', value: day, hidden: true, 'aria-label': 'Date' });
+  when.addEventListener('change', () => {
+    date.hidden = when.value !== 'pick';
+    date.required = !date.hidden;
+  });
+
+  return [
+    h('div', { class: 'pair' },
+      card('Today’s priority', null, priority
+        ? h('ul', { class: 'items' }, itemRow(priority, day))
+        : adder('priority', 'The one thing that matters most', 'Set', (title) => addTodo(title, day, true))),
+      card('Quick add', null,
+        adder('quick', 'Add a to-do', 'Add', (title) => {
+          const target = when.value === 'next' ? L.addDays(day, 1) : when.value === 'pick' ? date.value : day;
+          addTodo(title, target);
+        }, when, date))),
+    card('To-dos', doneCount(todos.filter((t) => t !== priority)),
+      list(todos.filter((t) => t !== priority), day, 'Nothing else on the list.')),
+    card('Habits', doneCount(habits),
+      list(habits, day, 'No habits yet. Add the first one.'),
+      adder('habit', 'New habit', 'Add habit', (title) =>
+        put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null }))),
+    events.length > 0 && card('Meetings', null, eventList(events)),
+  ];
+}
+
+function journeyPage() {
+  const year = L.yearProgress(records);
+  const goals = L.live(records, 'goal').sort((a, b) => a.at - b.at);
+  return [
+    card('The year so far', `${year.done} of ${year.total} steps`,
+      goals.length
+        ? h('div', {}, goals.map((g) => {
+            const steps = L.goalSteps(records, g.id);
+            const done = steps.filter((s) => s.done).length;
+            return h('div', { class: 'bar' },
+              h('span', {}, g.title),
+              h('progress', { max: steps.length || 1, value: done, 'aria-label': g.title }),
+              h('small', {}, `${done}/${steps.length}`));
+          }))
+        : h('p', { class: 'muted' }, 'Add goals and their steps to start the climb. ', h('a', { href: '#goals' }, 'Go to Goals'))),
+  ];
+}
+
+function goalCard(goal) {
+  const steps = L.goalSteps(records, goal.id);
+  const month = h('select', { id: `month-${goal.id}`, 'aria-label': 'Month' },
+    h('option', { value: '' }, 'Any month'),
+    MONTHS.map((m, i) => h('option', { value: i + 1 }, m)));
+  return h('section', { class: 'card' },
+    h('header', {},
+      h('h2', {}, editable(goal.id, goal.title, (title) => change(goal.id, { title }))),
+      h('span', { class: 'muted' }, `${steps.filter((s) => s.done).length} of ${steps.length}`),
+      remover(goal.id, () => change(goal.id, { del: true }), 'Remove goal')),
+    h('ul', { class: 'items' }, steps.map((s) => {
+      const box = h('input', { type: 'checkbox', 'aria-label': s.title, onchange: () => { change(s.id, { done: s.done ? null : today() }); render(true); } });
+      box.checked = !!s.done;
+      return h('li', { class: s.done ? 'done' : '' },
+        box,
+        editable(s.id, s.title, (title) => change(s.id, { title })),
+        s.month && h('small', {}, MONTHS[s.month - 1]),
+        remover(s.id, () => change(s.id, { del: true })));
+    })),
+    adder(`step-${goal.id}`, 'Next small step', 'Add step', (title) =>
+      put({ id: newId('step'), type: 'step', goal: goal.id, title, month: Number(month.value) || null, done: null }), month));
+}
+
+function goalsPage() {
+  return [
+    card('New goal', null, adder('goal', 'What do you want from 2027?', 'Add goal', (title) =>
+      put({ id: newId('goal'), type: 'goal', title }))),
+    L.live(records, 'goal').sort((a, b) => a.at - b.at).map(goalCard),
+  ];
+}
+
+// Monday-first cells for a month, padded with nulls.
+function monthCells(year, month) {
+  const lead = (new Date(year, month, 1).getDay() + 6) % 7;
+  const days = new Date(year, month + 1, 0).getDate();
+  return [
+    ...Array(lead).fill(null),
+    ...Array.from({ length: days }, (_, i) => L.dayKey(new Date(year, month, i + 1))),
+  ];
+}
+
+function calendarPage() {
+  const now = today();
+  const month = ui.month || now.slice(0, 7);
+  const picked = ui.picked || now;
+  const [y, m] = month.split('-').map(Number);
+  const move = (n) => {
+    ui.month = L.dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7);
+    render(true);
+  };
+  const { all } = L.dayItems(records, picked, now);
+  const events = store.eventsOn(picked);
+  return [
+    card(null, null,
+      h('header', {},
+        button('‹', () => move(-1), 'icon', 'Previous month'),
+        h('h2', {}, `${MONTHS[m - 1]} ${y}`),
+        button('›', () => move(1), 'icon', 'Next month')),
+      h('div', { class: 'month' },
+        ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('b', {}, d)),
+        monthCells(y, m - 1).map((key) => {
+          if (!key) return h('span');
+          // Only a to-do's own date is marked here, not every day it was carried.
+          const titles = [
+            ...store.eventsOn(key).map((e) => ['event', e.title]),
+            ...L.live(records, 'todo').filter((t) => (t.done || t.date) === key).map((t) => ['todo', t.title]),
+          ];
+          return h('button', {
+            type: 'button',
+            class: `cell${key === now ? ' now' : ''}${key === picked ? ' picked' : ''}`,
+            onclick: () => { ui.picked = key; render(true); },
+          },
+            h('span', {}, Number(key.slice(8))),
+            titles.slice(0, 2).map(([kind, t]) => h('i', { class: kind }, t)),
+            titles.length > 2 && h('small', {}, `+${titles.length - 2}`));
+        }))),
+    card(nice(picked, { weekday: 'long', day: 'numeric', month: 'long' }), null,
+      events.length > 0 && eventList(events),
+      list(all, picked, 'Nothing planned.'),
+      adder('cal-add', 'Add a to-do on this day', 'Add', (title) => addTodo(title, picked))),
+  ];
+}
+
+function yearPage() {
+  const now = today();
+  return [
+    card('2027', 'Darker means more done',
+      h('div', { class: 'year' }, MONTHS.map((name, m) =>
+        h('div', {},
+          h('h3', {}, name),
+          h('div', { class: 'mini' }, monthCells(2027, m).map((key) => {
+            if (!key) return h('span');
+            const pct = key <= now ? L.progress(records, key, now).pct : 0;
+            const heat = pct === 0 ? 0 : pct < 50 ? 1 : pct < 75 ? 2 : pct < 100 ? 3 : 4;
+            const label = `${nice(key, { day: 'numeric', month: 'long' })}, ${pct}% done`;
+            return h('button', {
+              type: 'button', class: `heat${heat}${key === now ? ' now' : ''}`, title: label, 'aria-label': label,
+              onclick: () => { location.hash = 'today'; go(key); },
+            });
+          })))))),
+    card('Your data', null,
+      h('div', { class: 'row' },
+        button('Download backup', store.backup, 'primary'),
+        !store.locked() && button(ui.sure === 'lock' ? `Sure? ${store.unsynced()} changes not synced` : 'Lock this device', () => {
+          if (store.unsynced() && ui.sure !== 'lock') { ui.sure = 'lock'; render(true); } else store.lock();
+        }))),
+  ];
+}
+
+/* ---------- shell ---------- */
+
+const root = document.getElementById('app');
+const scene = makeScene();
+const heroText = h('div', { class: 'hero-text' });
+const hero = h('div', { class: 'hero' }, scene, heroText);
+const content = h('div', { class: 'content' });
+const saved = h('small', { class: 'saved', role: 'status' });
+const nav = h('nav', { class: 'glass' },
+  h('div', { class: 'logo' }, '2027'),
+  PAGES.map(([id, label, icon]) => h('a', { href: `#${id}` }, h('i', { 'aria-hidden': 'true' }, icon), h('span', {}, label))),
+  saved);
+
+function showStatus() {
+  saved.textContent = store.status;
+  saved.toggleAttribute('data-quiet', store.status === 'Saved');
+}
+
+const page = () => {
+  const id = location.hash.slice(1);
+  return PAGES.some((p) => p[0] === id) ? id : 'today';
+};
+
+function lockScreen() {
+  const input = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Passcode', placeholder: 'Passcode' });
+  const error = h('p', { class: 'error', role: 'alert' });
+  root.replaceChildren(h('main', { class: 'lock' },
+    h('form', {
+      class: 'card',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (!input.value) return;
+        error.textContent = await store.unlock(input.value);
+        if (!store.locked()) {
+          start();
+          store.loadEvents();
+        }
+      },
+    }, h('div', { class: 'logo' }, '2027'), input, h('button', { class: 'primary' }, 'Open'), error)));
+}
+
+// A redraw that nobody asked for must not wipe what is being typed.
+function render(asked = false) {
+  if (store.locked()) return;
+  const active = document.activeElement;
+  const typing = active && content.contains(active) && active.matches('input:not([type=checkbox]), select');
+  if (!asked && (ui.editing || (typing && active.value))) return;
+  const focused = active?.id;
+  const current = page();
+
+  document.body.dataset.phase = phase();
+  showStatus();
+  for (const a of nav.querySelectorAll('a')) {
+    if (a.hash === `#${current}`) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+
+  const scenic = current === 'today' || current === 'journey';
+  hero.classList.toggle('slim', !scenic);
+  const name = PAGES.find((p) => p[0] === current)[1];
+  heroText.replaceChildren(...[current === 'today' ? todayHero() : h('div', { class: 'intro' },
+    h('h1', {}, name),
+    current === 'journey' && h('p', {}, 'Every goal step takes you higher.'))].flat());
+
+  const views = { today: todayPage, journey: journeyPage, goals: goalsPage, calendar: calendarPage, year: yearPage };
+  // Nobody asked for this redraw, so choices made but not yet submitted stay.
+  const chosen = asked ? [] : [...content.querySelectorAll('select[id], input[type=date]')].map((el) => [el.id, el.value]);
+  content.replaceChildren(...[views[current]()].flat(2).filter(Boolean));
+  for (const [id, value] of chosen) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.value = value;
+    el.dispatchEvent(new Event('change'));
+  }
+
+  if (scenic) {
+    climb(scene, current === 'journey' ? L.yearProgress(records).pct : L.progress(records, ui.day || today(), today()).pct);
+  }
+  if (focused && focused !== 'edit') document.getElementById(focused)?.focus({ preventScroll: true });
+}
+
+function start() {
+  root.replaceChildren(nav, h('main', {}, hero, content));
+  render(true);
+}
+
+store.onChange((what) => {
+  if (what === 'locked') lockScreen();
+  else if (what === 'status') showStatus();
+  else render();
+});
+
+addEventListener('hashchange', () => { ui.editing = ui.sure = null; scrollTo(0, 0); render(true); store.sync(); });
+
+let lastSeen = today();
+let ticks = 0;
+setInterval(() => {
+  if (document.hidden) return;
+  store.sync();
+  if (++ticks % 10 === 0) store.loadEvents();
+  if (today() !== lastSeen || document.body.dataset.phase !== phase()) {
+    lastSeen = today();
+    render();
+  }
+}, 30000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  store.sync();
+  store.loadEvents();
+  render();
+});
+addEventListener('online', () => store.sync());
+
+if (store.locked()) {
+  document.body.dataset.phase = phase();
+  lockScreen();
+} else {
+  start();
+  store.sync();
+  store.loadEvents();
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

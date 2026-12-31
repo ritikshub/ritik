@@ -7,3 +7,6 @@
 # wrangler's local state — the worker source is the only thing worth keeping
 worker/node_modules/
 worker/.wrangler/
+worker/planner/node_modules/
+worker/planner/.wrangler/
+worker/planner/.dev.vars

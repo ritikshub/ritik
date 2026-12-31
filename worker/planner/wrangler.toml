@@ -1,0 +1,16 @@
+name = "planner2027"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+# PASSCODE and ICAL_URL are secrets (`wrangler secret put`), never written here.
+[vars]
+ALLOWED_ORIGINS = "https://ritik.wtf,http://localhost:8080,http://127.0.0.1:8080"
+
+[[durable_objects.bindings]]
+name = "PLANNER"
+class_name = "Planner"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Planner"]
