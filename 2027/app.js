@@ -1,6 +1,6 @@
 import * as L from './logic.js';
 import * as store from './store.js';
-import { makeScene, climb } from './scene.js';
+import { makeScene, climb, makeBanner, setBanner } from './scene.js';
 
 const { records, put, newId } = store;
 
@@ -24,6 +24,9 @@ const ui = {
   picked: null,
   editing: null,
   sure: null,
+  fresh: null, // just ticked, so it can pop
+  book: null,
+  shown: null,
 };
 
 /* ---------- small DOM helpers ---------- */
@@ -48,6 +51,22 @@ function icon(paths) {
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   svg.innerHTML = paths;
+  return svg;
+}
+
+// A small mountain that fills from the bottom: the planner's one progress mark.
+function peak(pct, width = 28, height = 22) {
+  const p = pct / 100;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `-2 -12 ${width + 4} ${height + 14}`);
+  svg.setAttribute('width', width + 4);
+  svg.setAttribute('height', height + 14);
+  svg.setAttribute('class', `peak-mark${pct === 100 ? ' full' : ''}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const half = width / 2;
+  svg.innerHTML = `<path class="body" d="M0 ${height}L${half} 0 ${width} ${height}Z"/>`
+    + (p ? `<path class="fill" d="M0 ${height}H${width}L${width - half * p} ${height * (1 - p)}H${half * p}Z"/>` : '')
+    + (pct === 100 ? `<path class="pole" d="M${half} 0V-10"/><path class="fill" d="M${half} -10l8 3-8 3Z"/>` : '');
   return svg;
 }
 
@@ -115,17 +134,20 @@ const addTodo = (title, date, priority = false) =>
   put({ id: newId('todo'), type: 'todo', title, date, done: null, priority });
 
 function toggle(item, day) {
+  ui.fresh = item.done ? null : item.id;
   if (item.kind === 'todo') change(item.id, { done: item.done ? null : day });
   else put({ ...records[L.tickId(item.id, day)], id: L.tickId(item.id, day), type: 'tick', habit: item.id, date: day, on: !item.done });
   render(true);
 }
+
+const rowClass = (id, done) => [done && 'done', ui.fresh === id && 'fresh'].filter(Boolean).join(' ');
 
 function itemRow(item, day) {
   const future = day > today();
   const box = h('input', { type: 'checkbox', disabled: future, 'aria-label': item.title, onchange: () => toggle(item, day) });
   box.checked = item.done;
   const carried = item.kind === 'todo' && !item.done && item.date < day;
-  return h('li', { class: item.done ? 'done' : '' },
+  return h('li', { class: rowClass(item.id, item.done) },
     box,
     editable(item.id, item.title, (title) => change(item.id, { title })),
     carried && h('small', {}, `from ${nice(item.date, { day: 'numeric', month: 'short' })}`),
@@ -188,10 +210,19 @@ function tally(day) {
   const run = L.streak(records, now);
   const left = p.total - p.done;
   return h('header', { class: 'tally' },
-    h('p', { class: 'climb' },
-      !p.total ? 'Add something to start climbing' : !left ? 'You are at the top' : `${left} more to the top`),
-    h('p', { class: 'muted' },
-      `${p.done} of ${p.total} done  ·  ${run} day streak  ·  ${pts} points  ·  level ${L.level(pts)}`));
+    h('div', {},
+      h('p', { class: 'climb' },
+        !p.total ? 'Add something to start climbing' : !left ? 'You are at the top' : `${left} more to the top`),
+      h('p', { class: 'muted' },
+        `${p.done} of ${p.total} done. ${run} day streak, ${pts} points, level ${L.level(pts)}.`)),
+    h('div', { class: 'week', role: 'group', 'aria-label': 'Last seven days' },
+      Array.from({ length: 7 }, (_, i) => {
+        const key = L.addDays(day, i - 6);
+        const pct = key <= now ? L.progress(records, key, now).pct : 0;
+        const label = `${nice(key, { weekday: 'long', day: 'numeric', month: 'short' })}, ${pct}% done`;
+        return h('button', { type: 'button', class: key === day ? 'shown' : '', title: label, 'aria-label': label, onclick: () => go(key) },
+          peak(pct), h('span', {}, nice(key, { weekday: 'narrow' })));
+      })));
 }
 
 function todayPage() {
@@ -242,13 +273,15 @@ function journeyPage() {
   return [
     part('The year so far', `${year.done} of ${year.total} steps`,
       goals.length
-        ? h('div', {}, goals.map((g) => {
+        ? h('div', { class: 'range' }, goals.map((g) => {
             const steps = L.goalSteps(records, g.id);
             const done = steps.filter((s) => s.done).length;
-            return h('div', { class: 'bar' },
-              h('span', {}, g.title),
-              h('progress', { max: steps.length || 1, value: done, 'aria-label': g.title }),
-              h('small', {}, `${done}/${steps.length}`));
+            const next = steps.find((s) => !s.done);
+            return h('a', { href: '#goals' },
+              peak(steps.length ? Math.round((done / steps.length) * 100) : 0, 140, 56 + Math.min(steps.length, 8) * 9),
+              h('strong', {}, g.title),
+              h('span', { class: 'muted' },
+                !steps.length ? 'No steps yet' : next ? `${done} of ${steps.length}. Next: ${next.title}` : 'Climbed'));
           }))
         : h('p', { class: 'muted' }, 'Add goals and their steps to start the climb. ', h('a', { href: '#goals' }, 'Go to Goals'))),
   ];
@@ -261,13 +294,14 @@ function goalCard(goal) {
     MONTHS.map((m, i) => h('option', { value: i + 1 }, m)));
   return h('section', { class: 'part' },
     h('header', {},
+      peak(steps.length ? Math.round((steps.filter((s) => s.done).length / steps.length) * 100) : 0),
       h('h2', {}, editable(goal.id, goal.title, (title) => change(goal.id, { title }))),
       h('span', { class: 'muted' }, `${steps.filter((s) => s.done).length} of ${steps.length}`),
       remover(goal.id, () => change(goal.id, { del: true }), 'Remove goal')),
     h('ul', { class: 'items' }, steps.map((s) => {
-      const box = h('input', { type: 'checkbox', 'aria-label': s.title, onchange: () => { change(s.id, { done: s.done ? null : today() }); render(true); } });
+      const box = h('input', { type: 'checkbox', 'aria-label': s.title, onchange: () => { ui.fresh = s.done ? null : s.id; change(s.id, { done: s.done ? null : today() }); render(true); } });
       box.checked = !!s.done;
-      return h('li', { class: s.done ? 'done' : '' },
+      return h('li', { class: rowClass(s.id, s.done) },
         box,
         editable(s.id, s.title, (title) => change(s.id, { title })),
         s.month && h('small', {}, MONTHS[s.month - 1]),
@@ -349,24 +383,44 @@ function fitnessPage() {
   ];
 }
 
+// The same title always gets the same colour and height.
+const hash = (text) => [...text].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7);
+
 function booksPage() {
   const books = L.live(records, 'book').sort((a, b) => a.at - b.at);
   const unread = books.filter((b) => !b.done);
-  const read = books.filter((b) => b.done).sort((a, b) => b.done.localeCompare(a.done));
-  const row = (b) => {
-    const box = h('input', { type: 'checkbox', 'aria-label': `Finished ${b.title}`, onchange: () => { change(b.id, { done: b.done ? null : today() }); render(true); } });
-    box.checked = !!b.done;
-    return h('li', { class: b.done ? 'done' : '' },
-      box,
-      editable(b.id, b.title, (title) => change(b.id, { title })),
-      b.done && h('small', {}, nice(b.done, { day: 'numeric', month: 'short', year: 'numeric' })),
-      remover(b.id, () => change(b.id, { del: true })));
+  const read = books.filter((b) => b.done).sort((a, b) => a.done.localeCompare(b.done) || a.at - b.at);
+  const picked = read.find((b) => b.id === ui.book);
+  const finish = (b) => {
+    ui.book = b.done ? null : b.id;
+    change(b.id, { done: b.done ? null : today() });
+    render(true);
   };
+  const row = (b) => h('li', {},
+    h('input', { type: 'checkbox', 'aria-label': `Finished ${b.title}`, onchange: () => finish(b) }),
+    editable(b.id, b.title, (title) => change(b.id, { title })),
+    remover(b.id, () => change(b.id, { del: true })));
+  const thisYear = read.filter((b) => b.done.startsWith('2027')).length;
   return [
-    part('To read', `${read.filter((b) => b.done.startsWith('2027')).length} finished in 2027`,
+    part('To read', null,
       unread.length ? h('ul', { class: 'items' }, unread.map(row)) : h('p', { class: 'muted' }, 'Name a book you want to read.'),
       adder('book', 'Book name', 'Add', (title) => put({ id: newId('book'), type: 'book', title, done: null }))),
-    read.length > 0 && part('Finished', null, h('ul', { class: 'items' }, read.map(row))),
+    part('Your shelf', `${thisYear} finished in 2027`,
+      h('div', { class: 'shelf' },
+        read.map((b) => h('button', {
+          type: 'button',
+          class: `spine c${hash(b.title) % 5}${ui.fresh === b.id ? ' fresh' : ''}`,
+          style: `height: ${132 + (hash(b.title) % 5) * 10}px`,
+          'aria-pressed': String(b === picked),
+          onclick: () => { ui.book = b === picked ? null : b.id; render(true); },
+        }, h('span', {}, b.title)))),
+      picked
+        ? h('ul', { class: 'items' }, h('li', {},
+            editable(picked.id, picked.title, (title) => change(picked.id, { title })),
+            h('small', {}, `Finished ${nice(picked.done, { day: 'numeric', month: 'short', year: 'numeric' })}`),
+            button('Not finished', () => finish(picked), 'link'),
+            remover(picked.id, () => change(picked.id, { del: true }))))
+        : h('p', { class: 'muted' }, read.length ? 'Tap a book for its details.' : 'Finished books stand here.')),
   ];
 }
 
@@ -395,8 +449,8 @@ function calendarPage() {
   return [
     part(null, null,
       h('header', { class: 'months' },
-        button('‹', () => move(-1), 'icon', 'Previous month'),
         h('h2', {}, `${MONTHS[m - 1]} ${y}`),
+        button('‹', () => move(-1), 'icon', 'Previous month'),
         button('›', () => move(1), 'icon', 'Next month')),
       h('div', { class: 'month' },
         ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('b', {}, d)),
@@ -455,14 +509,24 @@ function yearPage() {
 
 const root = document.getElementById('app');
 const scene = makeScene();
+const banner = makeBanner();
 const heroText = h('div', { class: 'hero-text' });
-const hero = h('div', { class: 'hero' }, scene, heroText);
+const hero = h('div', { class: 'hero' }, scene, banner, heroText);
 const content = h('div', { class: 'content' });
 const saved = h('small', { class: 'saved', role: 'status' });
+const countdown = h('p', { class: 'countdown' });
 const nav = h('nav', { class: 'glass' },
   h('div', { class: 'logo' }, '2027'),
   PAGES.map(([id, label, paths]) => h('a', { href: `#${id}` }, icon(paths), h('span', {}, label))),
+  countdown,
   saved);
+
+function yearDay() {
+  const n = Math.round((L.parseDay(today()) - new Date(2027, 0, 1)) / 86400000) + 1;
+  if (n > 365) return '2027 is complete';
+  if (n > 0) return `Day ${n} of 365`;
+  return n === 0 ? '2027 starts tomorrow' : `${1 - n} days to 2027`;
+}
 
 function showStatus() {
   saved.textContent = store.status;
@@ -505,6 +569,7 @@ function render(asked = false) {
 
   document.body.dataset.phase = phase();
   showStatus();
+  countdown.textContent = yearDay();
   for (const a of nav.querySelectorAll('a')) {
     if (a.hash === `#${current}`) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -512,6 +577,10 @@ function render(asked = false) {
 
   const scenic = current === 'today' || current === 'journey';
   hero.classList.toggle('slim', !scenic);
+  scene.toggleAttribute('hidden', !scenic);
+  banner.toggleAttribute('hidden', scenic);
+  const now = today();
+  setBanner(banner, current, now < '2027' ? 0 : now > '2028' ? 12 : Number(now.slice(5, 7)));
   const name = PAGES.find((p) => p[0] === current)[1];
   heroText.replaceChildren(...[current === 'today' ? todayHero() : h('div', { class: 'intro' },
     h('h1', {}, name),
@@ -531,6 +600,12 @@ function render(asked = false) {
   if (scenic) {
     climb(scene, current === 'journey' ? L.yearProgress(records).pct : L.progress(records, ui.day || today(), today()).pct);
   }
+  ui.fresh = null;
+  if (ui.shown !== current) {
+    ui.shown = current;
+    content.classList.add('enter');
+    setTimeout(() => content.classList.remove('enter'), 900);
+  }
   if (focused && focused !== 'edit') document.getElementById(focused)?.focus({ preventScroll: true });
 }
 
@@ -545,7 +620,7 @@ store.onChange((what) => {
   else render();
 });
 
-addEventListener('hashchange', () => { ui.editing = ui.sure = null; scrollTo(0, 0); render(true); store.sync(); });
+addEventListener('hashchange', () => { ui.editing = ui.sure = ui.book = null; scrollTo(0, 0); render(true); store.sync(); });
 
 let lastSeen = today();
 let ticks = 0;
