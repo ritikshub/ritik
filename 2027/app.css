@@ -282,7 +282,8 @@ body[data-phase='night'] .priority { color: var(--cream); }
 .priority h2 { font: 400 1.75rem var(--script); color: var(--yolk); text-shadow: 2px 2px 0 var(--ink); margin-bottom: var(--s3); }
 .priority .items li { border: 0; font: 400 var(--t-big)/1.15 var(--display); gap: var(--s4); }
 .priority form input { font: 400 var(--t-title) var(--display); }
-.priority .items small { font: 700 var(--t-small) var(--sans); }
+.priority .items li { flex-wrap: wrap; }
+.priority .items small { order: 1; width: 100%; padding-left: 44px; font: 700 var(--t-small) var(--sans); }
 
 .daily { --block: var(--lime); rotate: -0.5deg; }
 body[data-phase='night'] .daily { color: var(--edge); }
