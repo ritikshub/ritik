@@ -620,6 +620,15 @@ const scene = makeScene();
 const banner = makeBanner();
 const heroText = h('div', { class: 'hero-text' });
 const hero = h('div', { class: 'hero' }, scene, banner, weather(new Date().getMonth()), heroText);
+const IST = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
+});
+const istTime = h('span');
+hero.append(h('div', { class: 'ist' }, istTime, h('small', {}, 'IST')));
+const tickClock = () => (istTime.textContent = IST.format(new Date()));
+tickClock();
+setInterval(tickClock, 1000);
+
 hero.addEventListener('pointermove', (e) => {
   const box = hero.getBoundingClientRect();
   hero.style.setProperty('--px', ((e.clientX - box.x) / box.width - 0.5).toFixed(2));

@@ -134,6 +134,9 @@ main { margin-left: var(--side); min-height: 100vh; overflow-x: clip; }
 .phases button:hover { rotate: -6deg; transform: scale(1.12); }
 .phases button.on { background: var(--pink); color: var(--cream); }
 .sky-next { display: none; }
+.ist { position: absolute; top: 84px; right: var(--s6); display: flex; align-items: baseline; justify-content: center; gap: var(--s2); min-width: 236px; padding: var(--s2) var(--s4); background: var(--ink); color: var(--lime); border: 3px solid var(--cream); border-radius: 16px; box-shadow: 5px 5px 0 var(--pink); rotate: -2deg; font: 400 1.5rem var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ist small { font-size: 0.8rem; color: var(--yolk); }
+.hero.slim .ist { top: var(--s5); }
 @keyframes slam { from { opacity: 0; transform: scale(2.2) rotate(-9deg); } }
 @keyframes wiggle { from { rotate: -14deg; } to { rotate: 14deg; } }
 
@@ -437,6 +440,9 @@ ul { list-style: none; margin: 0; padding: 0; }
   .intro > p { margin-top: var(--s2); }
   .word { font-size: var(--t-body); }
   .phases { display: none; }
+  .ist, .hero.slim .ist { top: 54px; right: var(--s2); min-width: 128px; padding: var(--s1) var(--s2); gap: var(--s1); border-width: 2px; border-radius: 12px; box-shadow: 3px 3px 0 var(--pink); font-size: 0.85rem; }
+  .hero.slim .ist { top: auto; bottom: 40px; right: auto; left: var(--s2); }
+  .ist small { font-size: 0.6rem; }
   .sky-next { display: block; position: absolute; right: var(--s2); bottom: 50px; background: var(--cream); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); border-radius: 99px; font-size: var(--t-small); padding: 0 var(--s3); }
   .tape { font-size: 0.95rem; }
   .tape span { padding: var(--s2) var(--s3); }

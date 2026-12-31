@@ -92,7 +92,7 @@ const SUN = `<g transform="translate(545 165)"><g class="sunny">
 
 const bird = (x, y) => `<path d="M${x} ${y}q10-11 18 0q8-11 18 0"/>`;
 
-const BALLOON = `<g transform="translate(1040 235)"><g class="balloon">
+const BALLOON = `<g transform="translate(1040 290)"><g class="balloon">
   <path class="silk" d="M0-70C48-70 56-18 34 8L12 34H-12L-34 8C-56-18-48-70 0-70Z"/>
   <path class="stripe" d="M-44-30Q0-12 44-30L40-12Q0 6-40-12Z"/>
   <path class="rope" d="M-12 34-9 50M12 34 9 50"/><rect class="basket" x="-14" y="50" width="28" height="18" rx="4"/>
