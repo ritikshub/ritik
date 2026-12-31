@@ -117,8 +117,8 @@ nav a[href='#year'] svg { stroke-width: 3; }
 main { margin-left: var(--side); min-height: 100vh; display: flex; flex-direction: column; }
 
 /* ---------- the mountain ---------- */
-.hero { position: relative; height: 448px; overflow: hidden; flex: none; background: linear-gradient(var(--sky1), var(--sky2) 340px, var(--meadow) 440px); }
-.hero .scene { position: absolute; bottom: -34px; left: 0; width: 100%; height: 516px; overflow: visible; }
+.hero { position: relative; height: clamp(380px, 50vh, 448px); overflow: hidden; flex: none; background: linear-gradient(var(--sky1), var(--sky2) 340px, var(--meadow) 440px); }
+.hero .scene { position: absolute; bottom: -34px; left: 0; width: 100%; height: calc(100% + 68px); overflow: visible; }
 .hero.slim { height: 224px; }
 .hero .scene.banner { bottom: -1px; height: 225px; overflow: hidden; }
 .scene .rock { fill: var(--shade); }
@@ -275,7 +275,24 @@ ul { list-style: none; margin: 0; padding: 0; }
 .items li { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s1) 0; border-bottom: 1px solid var(--rule); }
 .items .editable { display: flex; flex: 1; align-items: center; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
 .items #edit { flex: 1; }
-.items .done .editable > span { color: var(--muted); text-decoration: line-through; }
+.items .done .title { color: var(--muted); text-decoration: line-through; }
+.title { padding: var(--s1) 0; border-radius: 4px; background: none; font: inherit; text-align: left; cursor: text; }
+.title:hover { background: none; text-decoration: underline dotted; text-underline-offset: 4px; }
+.word .title { padding: 0 var(--s1); text-decoration: underline dotted; text-underline-offset: 5px; }
+.tick { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin: -4px -9px; cursor: pointer; }
+
+.starters { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.starters button { border: 1.5px dashed var(--muted); border-radius: 99px; }
+.chip { flex: none; border: 1.5px solid var(--rule); border-radius: 99px; font-size: var(--t-small); padding: var(--s1) var(--s3); }
+.exercise { display: grid; flex: 1; min-width: 0; padding: var(--s1) 0; }
+.exercise strong { font-weight: 500; }
+.nudge { color: var(--rose); font-weight: 700; }
+.sky-next { display: none; }
+
+.toast { position: fixed; left: 50%; bottom: var(--s5); translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: var(--s4); width: max-content; max-width: calc(100% - var(--s6)); padding: var(--s2) var(--s2) var(--s2) var(--s5); border-radius: 99px; background: var(--ink); color: var(--paper); animation: rise 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+.toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast button { color: var(--paper); font-weight: 800; }
+.toast button:hover { background: none; }
 .items small { color: var(--muted); white-space: nowrap; }
 @media (hover: hover) {
   .items li .icon, .part > header:not(.months) .icon { opacity: 0; }
@@ -330,9 +347,15 @@ ul { list-style: none; margin: 0; padding: 0; }
   .saved { position: fixed; right: var(--s3); bottom: calc(76px + env(safe-area-inset-bottom)); margin: 0; background: var(--paper); border-radius: 99px; }
   .saved[data-quiet] { display: none; }
   main { margin-left: 0; }
-  .hero { height: auto; min-height: 520px; background: linear-gradient(var(--sky1), var(--sky2) 380px, var(--meadow) 480px); }
-  .hero .scene { top: auto; bottom: -34px; left: -70%; width: 240%; height: 370px; }
-  .hero.slim { height: 144px; min-height: 0; }
+  .hero { height: auto; padding-bottom: 196px; background: linear-gradient(var(--sky1), var(--sky2) 380px, var(--meadow) 480px); }
+  .hero .scene { top: auto; bottom: -28px; left: -70%; width: 240%; height: 270px; }
+  .intro h1 { font-size: 1.75rem; margin-bottom: var(--s1); }
+  .intro h1 br { display: none; }
+  .intro .word { font-size: var(--t-body); }
+  .phases { display: none; }
+  .sky-next { display: block; position: absolute; right: var(--s2); bottom: var(--s2); background: var(--paper); border-radius: 99px; font-size: var(--t-small); padding: var(--s1) var(--s3); }
+  .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .hero.slim { height: 144px; padding-bottom: 0; }
   .hero .scene.banner { top: auto; bottom: -1px; left: 0; width: 100%; height: 145px; }
   .hero-text { padding: var(--s4) var(--s4) 0; }
   .content { width: 100%; padding: var(--s1) var(--s4) 120px; }

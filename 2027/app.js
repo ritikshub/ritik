@@ -95,12 +95,14 @@ function adder(id, placeholder, label, submit, ...more) {
   }, input, ...more, h('button', { class: 'primary' }, label));
 }
 
-// A title that turns into a text field when its pencil is pressed.
+// Words that turn into a text field when tapped.
 function editable(key, value, save, cls = '') {
   if (ui.editing !== key) {
     return h('span', { class: `editable ${cls}` },
-      h('span', {}, value),
-      button('✎', () => { ui.editing = key; render(true); document.getElementById('edit')?.focus(); }, 'icon', 'Edit'));
+      h('button', {
+        type: 'button', class: 'title', title: 'Tap to edit',
+        onclick: () => { ui.editing = key; render(true); document.getElementById('edit')?.focus(); },
+      }, value));
   }
   const input = h('input', { id: 'edit', value, maxlength: 200, 'aria-label': 'Edit' });
   const done = (keep) => {
@@ -118,21 +120,39 @@ function editable(key, value, save, cls = '') {
   return input;
 }
 
-// Deleting takes two presses.
+const toast = h('div', { class: 'toast', role: 'status', hidden: true });
+let toastTimer;
+function tell(message, undo) {
+  clearTimeout(toastTimer);
+  toast.replaceChildren(h('span', {}, message),
+    button('Undo', () => { toast.hidden = true; undo(); render(true); }, 'link'));
+  toast.hidden = false;
+  toastTimer = setTimeout(() => (toast.hidden = true), 6000);
+}
+
 function remover(key, act, label = 'Remove') {
-  const sure = ui.sure === key;
-  return button(sure ? 'Sure?' : '×', () => {
-    if (sure) { ui.sure = null; act(); } else ui.sure = key;
+  return button('×', () => {
+    const before = records[key];
+    act();
     render(true);
-  }, sure ? 'danger' : 'icon', label);
+    tell(`Removed ${before.title || before.name}`, () => put(before));
+  }, 'icon', label);
 }
 
 /* ---------- actions ---------- */
 
 const change = (id, patch) => put({ ...records[id], ...patch });
 
-const addTodo = (title, date, priority = false) =>
-  put({ id: newId('todo'), type: 'todo', title, date, done: null, priority });
+function addTodo(title, date, priority = false) {
+  const id = newId('todo');
+  put({ id, type: 'todo', title, date, done: null, priority });
+  return id;
+}
+
+function addHabit(title, day) {
+  const now = today();
+  put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null });
+}
 
 function toggle(item, day) {
   ui.fresh = item.done ? null : item.id;
@@ -149,7 +169,7 @@ function itemRow(item, day) {
   box.checked = item.done;
   const carried = item.kind === 'todo' && !item.done && item.date < day;
   return h('li', { class: rowClass(item.id, item.done) },
-    box,
+    h('label', { class: 'tick' }, box),
     editable(item.id, item.title, (title) => change(item.id, { title })),
     carried && h('small', {}, `from ${nice(item.date, { day: 'numeric', month: 'short' })}`),
     remover(item.id, () => change(item.id, item.kind === 'todo' ? { del: true } : { to: today() })));
@@ -201,6 +221,11 @@ function todayHero() {
     h('div', { class: 'phases', role: 'group', 'aria-label': 'Sky' },
       PHASES.map(([id, label]) =>
         button(label, () => { localStorage.setItem('p27-phase', id); render(true); }, chosen === id ? 'on' : ''))),
+    button(`Sky: ${PHASES.find((p) => p[0] === chosen)[1]}`, () => {
+      const next = PHASES[(PHASES.findIndex((p) => p[0] === chosen) + 1) % PHASES.length][0];
+      localStorage.setItem('p27-phase', next);
+      render(true);
+    }, 'sky-next'),
   ];
 }
 
@@ -215,7 +240,9 @@ function tally(day) {
       h('p', { class: 'climb' },
         !p.total ? 'Add something to start climbing' : !left ? 'You are at the top' : `${left} more to the top`),
       h('p', { class: 'muted' },
-        `${p.done} of ${p.total} done. ${run} day streak, ${pts} points, level ${L.level(pts)}.`)),
+        `${p.done} of ${p.total} done. ${run} day streak, ${pts} points, level ${L.level(pts)}.`),
+      day === now && run > 0 && L.toKeepStreak(p) > 0 &&
+        h('p', { class: 'nudge' }, `${L.toKeepStreak(p)} more today keeps your streak.`)),
     h('div', { class: 'week', role: 'group', 'aria-label': 'Last seven days' },
       Array.from({ length: 7 }, (_, i) => {
         const key = L.addDays(day, i - 6);
@@ -252,19 +279,23 @@ function todayPage() {
       priority
         ? h('ul', { class: 'items' }, itemRow(priority, day))
         : adder('priority', 'What matters most?', 'Set', (title) => addTodo(title, day, true))),
-    day <= now && h('section', { class: 'daily' }, gymAsk(day)),
+    day <= now && h('section', { class: 'daily' }, gymAsk(day, true)),
     h('div', { class: 'columns' },
       part('To-dos', doneCount(others),
         list(others, day, 'Nothing else yet. Write it below.'),
         adder('quick', 'Add a to-do', 'Add', (title) => {
           const target = when.value === 'next' ? L.addDays(day, 1) : when.value === 'pick' ? date.value : day;
-          addTodo(title, target);
+          const id = addTodo(title, target);
+          if (target !== day) {
+            tell(`Added for ${nice(target, { weekday: 'short', day: 'numeric', month: 'short' })}`, () => change(id, { del: true }));
+          }
         }, when, date)),
       part('Habits', doneCount(habits),
-        list(habits, day, 'Name one thing you want to do every day.'),
-        adder('habit', 'New habit', 'Add', (title) =>
-          put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null })))),
-    L.liftsOn(records, day).length > 0 && part('Fitness', h('a', { href: '#fitness' }, 'Open log'), liftList(day)),
+        list(habits, day, 'Pick one to start, or write your own.'),
+        habits.length === 0 && h('div', { class: 'starters' },
+          ['Walk 20 minutes', 'Read 10 pages', 'Drink more water', 'Sleep by 11'].map((title) =>
+            button(`+ ${title}`, () => { addHabit(title, day); render(true); }))),
+        adder('habit', 'New habit', 'Add', (title) => addHabit(title, day)))),
     events.length > 0 && part('On the calendar', null, eventList(events)),
   ];
 }
@@ -304,7 +335,7 @@ function goalCard(goal) {
       const box = h('input', { type: 'checkbox', 'aria-label': s.title, onchange: () => { ui.fresh = s.done ? null : s.id; change(s.id, { done: s.done ? null : today() }); render(true); } });
       box.checked = !!s.done;
       return h('li', { class: rowClass(s.id, s.done) },
-        box,
+        h('label', { class: 'tick' }, box),
         editable(s.id, s.title, (title) => change(s.id, { title })),
         s.month && h('small', {}, MONTHS[s.month - 1]),
         remover(s.id, () => change(s.id, { del: true })));
@@ -360,9 +391,10 @@ function liftForm(day, known) {
 }
 
 // Yes, no, or not answered. Pressing the chosen one again clears it.
-function gymAsk(day) {
+function gymAsk(day, onToday = false) {
   const id = `gym:${day}`;
-  const logged = L.liftsOn(records, day).length > 0;
+  const count = L.liftsOn(records, day).length;
+  const logged = count > 0;
   const went = logged ? true : records[id]?.went ?? null;
   const answer = (value) => {
     put({ ...records[id], id, type: 'gym', date: day, went: went === value ? null : value });
@@ -376,7 +408,12 @@ function gymAsk(day) {
   return h('div', { class: 'ask' },
     h('p', {}, `Did you go to the gym ${when}?`),
     h('div', { role: 'group', 'aria-label': `Gym ${when}` }, choice('Yes', true), choice('No', false)),
-    logged && h('small', { class: 'muted' }, 'Counted from your workout log.'));
+    onToday
+      ? h('a', {
+          href: '#fitness', class: 'muted',
+          onclick: () => { ui.gymDay = day === today() ? null : day; ui.gymMonth = null; },
+        }, !logged ? 'Log exercises' : `${count} ${count === 1 ? 'exercise' : 'exercises'} logged`)
+      : logged && h('small', { class: 'muted' }, 'Counted from your workout log.'));
 }
 
 function gymCalendar(day) {
@@ -413,30 +450,29 @@ function gymCalendar(day) {
 
 function fitnessPage() {
   const now = today();
-  const day = ui.gymDay || now;
+  const day = ui.gymDay && ui.gymDay < now ? ui.gymDay : now;
   const known = L.exercises(records);
-  const move = (to) => {
-    ui.gymDay = to === now ? null : to;
-    ui.gymMonth = null;
-    render(true);
-  };
   const short = { day: 'numeric', month: 'short' };
+  const dayName = day === now ? 'today' : nice(day, short);
+  const again = (e) => {
+    const id = newId('lift');
+    const { sets, reps, weight } = e.last;
+    put({ id, type: 'lift', date: day, name: e.name, sets, reps, weight });
+    render(true);
+    tell(`Added ${e.name} to ${dayName}`, () => change(id, { del: true }));
+  };
   return [
-    h('section', { class: 'part' }, gymAsk(day > now ? now : day)),
-    gymCalendar(day > now ? now : day),
-    h('section', { class: 'part' },
-      h('header', { class: 'months' },
-        button('‹', () => move(L.addDays(day, -1)), 'icon', 'Previous day'),
-        h('h2', {}, day === now ? 'Today’s workout' : nice(day, { weekday: 'long', day: 'numeric', month: 'long' })),
-        button('›', () => move(L.addDays(day, 1)), 'icon', 'Next day')),
-      L.liftsOn(records, day).length ? liftList(day) : h('p', { class: 'muted' }, 'Nothing logged. Add your first exercise.'),
-      day > now ? h('p', { class: 'muted' }, 'This day has not come yet.') : liftForm(day, known)),
+    h('section', { class: 'part' }, gymAsk(day)),
+    gymCalendar(day),
+    part(day === now ? 'Today’s workout' : `Workout on ${nice(day, { day: 'numeric', month: 'long' })}`, null,
+      L.liftsOn(records, day).length ? liftList(day) : h('p', { class: 'muted' }, 'Nothing logged yet.'),
+      liftForm(day, known)),
     known.length > 0 && part('Your exercises', null,
       h('ul', { class: 'items' }, known.map((e) =>
         h('li', {},
-          h('span', { class: 'editable' }, e.name),
-          h('small', {}, `Last ${lifted(e.last)}, ${nice(e.last.date, short)}`),
-          h('small', {}, `Best ${lifted(e.best)}`))))),
+          h('span', { class: 'exercise' }, h('strong', {}, e.name),
+            h('small', {}, `Last ${lifted(e.last)} on ${nice(e.last.date, short)}. Best ${lifted(e.best)}.`)),
+          button(`Add to ${dayName}`, () => again(e), 'chip'))))),
   ];
 }
 
@@ -454,7 +490,7 @@ function booksPage() {
     render(true);
   };
   const row = (b) => h('li', {},
-    h('input', { type: 'checkbox', 'aria-label': `Finished ${b.title}`, onchange: () => finish(b) }),
+    h('label', { class: 'tick' }, h('input', { type: 'checkbox', 'aria-label': `Finished ${b.title}`, onchange: () => finish(b) })),
     editable(b.id, b.title, (title) => change(b.id, { title })),
     remover(b.id, () => change(b.id, { del: true })));
   const thisYear = read.filter((b) => b.done.startsWith('2027')).length;
@@ -668,7 +704,7 @@ function render(asked = false) {
 }
 
 function start() {
-  root.replaceChildren(nav, h('main', {}, hero, content));
+  root.replaceChildren(nav, h('main', {}, hero, content), toast);
   render(true);
 }
 

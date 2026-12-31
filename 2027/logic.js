@@ -55,6 +55,8 @@ export function progress(records, day, today) {
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
 }
 
+export const toKeepStreak = ({ done, total }) => Math.max(0, Math.ceil(total / 2) - done);
+
 const goodDay = (records, day, today) => {
   const p = progress(records, day, today);
   return p.total > 0 && p.done * 2 >= p.total;

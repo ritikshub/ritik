@@ -129,3 +129,9 @@ test('a logged workout means you went, whatever the answer says', () => {
   const r = book(gym('2027-01-01', false), lift('a', '2027-01-01', 'Squat', 40));
   assert.deepEqual([...L.gymDays(r)], ['2027-01-01']);
 });
+
+test('how many more today keeps the streak', () => {
+  assert.equal(L.toKeepStreak({ done: 0, total: 7 }), 4);
+  assert.equal(L.toKeepStreak({ done: 3, total: 6 }), 0);
+  assert.equal(L.toKeepStreak({ done: 0, total: 0 }), 0);
+});
