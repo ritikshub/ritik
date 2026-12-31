@@ -1,6 +1,7 @@
 import * as L from './logic.js';
 import * as store from './store.js';
 import { makeScene, climb, makeBanner, setBanner } from './scene.js';
+import { celebrate, summit, weather } from './fx.js';
 
 const { records, put, newId } = store;
 
@@ -154,7 +155,20 @@ function addHabit(title, day) {
   put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null });
 }
 
+// Runs a change and throws a party if it was something finished.
+function reward(day, finishing, act) {
+  const before = L.progress(records, day, today()).pct;
+  act();
+  if (!finishing) return;
+  celebrate();
+  if (before < 100 && L.progress(records, day, today()).pct === 100) summit();
+}
+
 function toggle(item, day) {
+  reward(day, !item.done, () => mark(item, day));
+}
+
+function mark(item, day) {
   ui.fresh = item.done ? null : item.id;
   if (item.kind === 'todo') change(item.id, { done: item.done ? null : day });
   else put({ ...records[L.tickId(item.id, day)], id: L.tickId(item.id, day), type: 'tick', habit: item.id, date: day, on: !item.done });
@@ -186,8 +200,8 @@ const eventList = (events) =>
 
 function greeting() {
   const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning,';
-  return hour < 17 ? 'Good afternoon,' : 'Good evening,';
+  if (hour < 12) return 'good morning,';
+  return hour < 17 ? 'good afternoon,' : 'good evening,';
 }
 
 function phase() {
@@ -215,7 +229,7 @@ function todayHero() {
         h('span', {}, nice(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
         button('›', () => go(L.addDays(day, 1)), 'icon', 'Next day'),
         day !== now && button('Back to today', () => go(now), 'link')),
-      h('h1', {}, greeting(), h('br'), 'Ritik'),
+      h('h1', {}, h('span', { class: 'hello' }, greeting()), h('span', { class: 'name' }, 'Ritik')),
       h('p', {}, 'My word for 2027 is ',
         editable('word', records.word?.value || 'Unwritten', (value) => put({ id: 'word', type: 'word', value }), 'word'))),
     h('div', { class: 'phases', role: 'group', 'aria-label': 'Sky' },
@@ -232,7 +246,6 @@ function todayHero() {
 function tally(day) {
   const now = today();
   const p = L.progress(records, day, now);
-  const pts = L.points(records);
   const run = L.streak(records, now);
   const left = p.total - p.done;
   return h('header', { class: 'tally' },
@@ -240,7 +253,7 @@ function tally(day) {
       h('p', { class: 'climb' },
         !p.total ? 'Add something to start climbing' : !left ? 'You are at the top' : `${left} more to the top`),
       h('p', { class: 'muted' },
-        `${p.done} of ${p.total} done. ${run} day streak, ${pts} points, level ${L.level(pts)}.`),
+        `${p.done} of ${p.total} done`),
       day === now && run > 0 && L.toKeepStreak(p) > 0 &&
         h('p', { class: 'nudge' }, `${L.toKeepStreak(p)} more today keeps your streak.`)),
     h('div', { class: 'week', role: 'group', 'aria-label': 'Last seven days' },
@@ -332,7 +345,7 @@ function goalCard(goal) {
       h('span', { class: 'muted' }, `${steps.filter((s) => s.done).length} of ${steps.length}`),
       remover(goal.id, () => change(goal.id, { del: true }), 'Remove goal')),
     h('ul', { class: 'items' }, steps.map((s) => {
-      const box = h('input', { type: 'checkbox', 'aria-label': s.title, onchange: () => { ui.fresh = s.done ? null : s.id; change(s.id, { done: s.done ? null : today() }); render(true); } });
+      const box = h('input', { type: 'checkbox', 'aria-label': s.title, onchange: () => { ui.fresh = s.done ? null : s.id; change(s.id, { done: s.done ? null : today() }); if (!s.done) celebrate(); render(true); } });
       box.checked = !!s.done;
       return h('li', { class: rowClass(s.id, s.done) },
         h('label', { class: 'tick' }, box),
@@ -397,7 +410,7 @@ function gymAsk(day, onToday = false) {
   const logged = count > 0;
   const went = logged ? true : records[id]?.went ?? null;
   const answer = (value) => {
-    put({ ...records[id], id, type: 'gym', date: day, went: went === value ? null : value });
+    reward(day, value && went !== true, () => put({ ...records[id], id, type: 'gym', date: day, went: went === value ? null : value }));
     render(true);
   };
   const choice = (label, value) => h('button', {
@@ -485,7 +498,8 @@ function booksPage() {
   const read = books.filter((b) => b.done).sort((a, b) => a.done.localeCompare(b.done) || a.at - b.at);
   const picked = read.find((b) => b.id === ui.book);
   const finish = (b) => {
-    ui.book = b.done ? null : b.id;
+    if (!b.done) celebrate();
+    ui.fresh = ui.book = b.done ? null : b.id;
     change(b.id, { done: b.done ? null : today() });
     render(true);
   };
@@ -503,7 +517,7 @@ function booksPage() {
         read.map((b) => h('button', {
           type: 'button',
           class: `spine c${hash(b.title) % 5}${ui.fresh === b.id ? ' fresh' : ''}`,
-          style: `height: ${132 + (hash(b.title) % 5) * 10}px`,
+          style: `height: ${170 + (hash(b.title) % 5) * 9}px`,
           'aria-pressed': String(b === picked),
           onclick: () => { ui.book = b === picked ? null : b.id; render(true); },
         }, h('span', {}, b.title)))),
@@ -576,7 +590,7 @@ function calendarPage() {
 function yearPage() {
   const now = today();
   return [
-    part('2027', 'Darker means more done',
+    part('2027', 'Yellow, orange, pink, green: more done',
       h('div', { class: 'year' }, MONTHS.map((name, m) =>
         h('div', {},
           h('h3', {}, name),
@@ -605,14 +619,18 @@ const root = document.getElementById('app');
 const scene = makeScene();
 const banner = makeBanner();
 const heroText = h('div', { class: 'hero-text' });
-const hero = h('div', { class: 'hero' }, scene, banner, heroText);
+const hero = h('div', { class: 'hero' }, scene, banner, weather(new Date().getMonth()), heroText);
+hero.addEventListener('pointermove', (e) => {
+  const box = hero.getBoundingClientRect();
+  hero.style.setProperty('--px', ((e.clientX - box.x) / box.width - 0.5).toFixed(2));
+  hero.style.setProperty('--py', ((e.clientY - box.y) / box.height - 0.5).toFixed(2));
+});
 const content = h('div', { class: 'content' });
 const saved = h('small', { class: 'saved', role: 'status' });
-const countdown = h('p', { class: 'countdown' });
+const tape = h('div', { class: 'tape' });
 const nav = h('nav', { class: 'glass' },
   h('div', { class: 'logo' }, '2027'),
   PAGES.map(([id, label, paths]) => h('a', { href: `#${id}` }, icon(paths), h('span', {}, label))),
-  countdown,
   saved);
 
 function yearDay() {
@@ -625,6 +643,22 @@ function yearDay() {
 function showStatus() {
   saved.textContent = store.status;
   saved.toggleAttribute('data-quiet', store.status === 'Saved');
+}
+
+// Rebuilt only when the words change, so the scrolling never jumps.
+function fillTape() {
+  const pts = L.points(records);
+  const words = [
+    `🔥 ${L.streak(records, today())} day streak`, `${pts} points`, `level ${L.level(pts)}`, yearDay(),
+    `be ${records.word?.value || 'unwritten'}`,
+  ];
+  const text = words.join(', ');
+  if (tape.dataset.text === text) return;
+  tape.dataset.text = text;
+  tape.setAttribute('role', 'img');
+  tape.setAttribute('aria-label', text);
+  // Two identical halves, so the loop has no seam.
+  tape.replaceChildren(h('div', {}, [...words, ...words, ...words, ...words].map((w) => h('span', {}, w))));
 }
 
 const page = () => {
@@ -663,7 +697,7 @@ function render(asked = false) {
 
   document.body.dataset.phase = phase();
   showStatus();
-  countdown.textContent = yearDay();
+  fillTape();
   for (const a of nav.querySelectorAll('a')) {
     if (a.hash === `#${current}`) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -677,7 +711,7 @@ function render(asked = false) {
   setBanner(banner, current, now < '2027' ? 0 : now > '2028' ? 12 : Number(now.slice(5, 7)));
   const name = PAGES.find((p) => p[0] === current)[1];
   heroText.replaceChildren(...[current === 'today' ? todayHero() : h('div', { class: 'intro' },
-    h('h1', {}, name),
+    h('h1', { class: 'page' }, name),
     current === 'journey' && h('p', {}, 'Every goal step takes you higher.'))].flat());
 
   const views = { today: todayPage, journey: journeyPage, goals: goalsPage, fitness: fitnessPage, books: booksPage, calendar: calendarPage, year: yearPage };
@@ -704,7 +738,7 @@ function render(asked = false) {
 }
 
 function start() {
-  root.replaceChildren(nav, h('main', {}, hero, content), toast);
+  root.replaceChildren(nav, h('main', {}, hero, tape, content), toast);
   render(true);
 }
 
