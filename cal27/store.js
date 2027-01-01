@@ -88,12 +88,51 @@ async function write() {
   }
 }
 
+// The key made from the passcode stays on this device for half an hour after the planner was last open,
+// so a refresh does not ask for the passcode again. It cannot be read out, only used.
+const STAY = 30 * 60000;
+const door = (mode, act) => new Promise((done) => {
+  try {
+    const open = indexedDB.open('p27', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('door');
+    open.onerror = () => done(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      const asked = act(db.transaction('door', mode).objectStore('door'));
+      asked.onsuccess = () => { db.close(); done(asked.result); };
+      asked.onerror = () => { db.close(); done(null); };
+    };
+  } catch {
+    done(null);
+  }
+});
+const remember = () => door('readwrite', (s) => s.put({ key: passkey, salt: vault.salt, seen: Date.now() }, 'passkey'));
+const unremember = () => door('readwrite', (s) => s.delete('passkey'));
+
+// Called while the planner is open and looked at.
+export const stay = () => { if (passkey) remember(); };
+
+// Opens the planner without asking, when it was open a moment ago.
+export async function resume() {
+  if (!vault || passkey) return;
+  try {
+    const kept = await door('readonly', (s) => s.get('passkey'));
+    if (!kept) return;
+    if (kept.salt !== vault.salt || Date.now() - kept.seen > STAY) return void (await unremember());
+    fill(JSON.parse(await unseal(kept.key, vault)));
+    passkey = kept.key;
+  } catch {
+    // The passcode is asked for instead.
+  }
+}
+
 // Opens the planner. Returns what went wrong, or nothing.
 export async function enter(passcode) {
   try {
     const made = await lockKey(passcode, vault.salt, vault.rounds);
     fill(JSON.parse(await unseal(made, vault)));
     passkey = made;
+    remember();
     return '';
   } catch {
     return 'That passcode is not right.';
@@ -117,6 +156,7 @@ export async function setPasscode(passcode) {
   passkey = made;
   vault = { salt, rounds: ROUNDS };
   await persist();
+  remember();
   for (const name of [KEY, GITHUB_KEY, EVENTS]) localStorage.removeItem(name);
 }
 
@@ -271,9 +311,12 @@ export function sync() {
 
 async function exchange() {
   let changed = false;
+  let saving = false; // reading worked, and the writing is what failed
   try {
     for (let tries = 1; ; tries++) {
+      saving = false;
       changed = (await pull()) || changed;
+      saving = true;
       if (await push()) break;
       if (tries === 4) throw new Error('GitHub is busy');
       await new Promise((done) => setTimeout(done, 500 * tries));
@@ -282,7 +325,7 @@ async function exchange() {
     if (dirty.size) timer = setTimeout(sync, 2000);
   } catch (err) {
     if (err.code === 401) return refuse();
-    if (err.code === 403 || err.code === 404) setStatus('Not on GitHub: check the key');
+    if (err.code === 403 || err.code === 404) setStatus(saving ? 'Not saving: your GitHub key is read-only' : 'Not saving: your GitHub key cannot open the data');
     else setStatus(navigator.onLine ? 'Not synced, will retry' : 'Offline, saved here');
   } finally {
     if (changed) listener('data');
@@ -307,12 +350,14 @@ export async function unlock(given) {
 // Asks for the passcode again, once what was typed last is safely written.
 export async function lock() {
   await writing;
+  await unremember();
   passkey = null;
   location.reload();
 }
 
 // Takes the planner off this device. What is on GitHub stays.
-export function forget() {
+export async function forget() {
+  await unremember();
   for (const name of [KEY, GITHUB_KEY, EVENTS, VAULT]) localStorage.removeItem(name);
   location.reload();
 }

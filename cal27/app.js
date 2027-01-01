@@ -803,7 +803,7 @@ function openSettings(said = '') {
     h('div', { class: 'stack' },
       button('Download backup', store.backup, 'primary'),
       button('Restore a backup', () => file.click()), file,
-      !store.connected() && button('Connect GitHub', away(() => lockScreen('key'))),
+      button(store.connected() ? 'Change GitHub key' : 'Connect GitHub', away(() => lockScreen('key'))),
       button(store.hasPasscode() ? 'Change passcode' : 'Set a passcode', away(() => lockScreen('new'))),
       store.hasPasscode() && button('Lock now', away(leave)),
       store.hasPasscode() && button(
@@ -1094,17 +1094,9 @@ function lockScreen(step = store.needs()) {
   };
   const words = {
     passcode: ['Welcome back', ''],
-    key: ['Open the planner', 'Paste your GitHub key. You do this once on each device.'],
+    key: opened ? ['Your GitHub key', 'Paste the key that can read and write your planner data.'] : ['Open the planner', 'Paste your GitHub key. You do this once on each device.'],
     new: [old ? 'Change your passcode' : 'Choose a passcode', 'At least 12 characters. A short sentence works well. The planner asks for it every time you open it.'],
   }[step];
-  const lost = () => {
-    const n = store.waiting();
-    forgot.replaceChildren(
-      h('p', {}, n ? `${n} ${n === 1 ? 'change' : 'changes'} on this device did not reach GitHub and will be lost. ` : '',
-        'Then paste your GitHub key again and choose a new passcode.'),
-      button('Start again on this device', store.forget, 'danger'));
-  };
-  const forgot = h('div', { class: 'forgot' }, button('I forgot my passcode', lost, 'link'));
   const sky = makeScene();
   document.body.dataset.phase = phase();
   document.body.classList.remove('wide');
@@ -1129,8 +1121,7 @@ function lockScreen(step = store.needs()) {
       // Lets the phone's password keeper save the passcode under a name.
       step !== 'key' && h('input', { type: 'text', autocomplete: 'username', value: 'planner', hidden: true }),
       old, first, second, open, error,
-      opened && button('Back', start, 'link')),
-      step === 'passcode' && forgot)));
+      opened && button('Back', start, 'link')))));
   climb(sky, 0);
   (old || first).focus();
 }
@@ -1203,6 +1194,7 @@ addEventListener('hashchange', () => { ui.editing = ui.sure = null; ui.book = ui
 let lastSeen = today();
 setInterval(() => {
   if (document.hidden) return;
+  store.stay();
   store.sync();
   if (today() !== lastSeen || document.body.dataset.phase !== phase()) {
     lastSeen = today();
@@ -1212,8 +1204,7 @@ setInterval(() => {
 
 document.addEventListener('visibilitychange', () => {
   // A phone may close a hidden page without warning.
-  if (document.hidden) flushNote?.();
-  else if (unattended()) return;
+  if (document.hidden) { flushNote?.(); store.stay(); } else if (unattended()) return;
   store.sync();
   if (!document.hidden) render();
 });
@@ -1235,6 +1226,7 @@ for (const kind of ['pointerdown', 'keydown']) {
 }
 setInterval(unattended, 15000);
 
+await store.resume();
 if (store.locked()) lockScreen();
 else {
   start();

@@ -121,6 +121,9 @@ nav {
   background: var(--cloth);
   color: var(--on-cloth);
   z-index: 2;
+  /* A short window must still reach the saved line at the bottom. */
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .logo { font: 400 1.625rem/1 var(--title); color: var(--brass); text-align: center; padding: var(--s1) 0 var(--s4); }
 nav .logo { margin-bottom: var(--s3); border-bottom: 3px double var(--brass); }
@@ -130,6 +133,13 @@ nav a[aria-current] { background: color-mix(in oklab, var(--brass) 22%, var(--cl
 nav :focus-visible, .hero :focus-visible { outline-color: var(--brass); }
 nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 nav a[href='#year'] svg { stroke-width: 3; }
+/* On a short laptop window the menu closes up, so the saved line stays in view. */
+@media (max-height: 820px) and (min-width: 761px) {
+  nav { padding-block: var(--s2); gap: 0; }
+  nav .logo { padding-bottom: var(--s2); margin-bottom: var(--s1); }
+  nav a { padding: var(--s1) 0; }
+  nav svg { width: 20px; height: 20px; }
+}
 .countdown { margin-top: auto; text-wrap: balance; text-align: center; font: 400 var(--t-small)/1.3 var(--display); color: var(--brass); }
 .saved { padding-top: var(--s2); text-align: center; color: color-mix(in oklab, var(--on-cloth) 72%, var(--cloth)); font-size: 0.75rem; line-height: 1.3; }
 
@@ -348,8 +358,6 @@ ul { list-style: none; margin: 0; padding: 0; }
 .lock form { display: grid; gap: var(--s3); padding: var(--s5) 0; }
 .lock h1 { font-size: 2.25rem; }
 .lock form .link { justify-self: start; padding-inline: 0; }
-.forgot { padding-top: var(--s4); display: grid; gap: var(--s3); justify-items: start; }
-.forgot .link { padding-inline: 0; color: var(--muted); }
 button:disabled { opacity: 0.6; cursor: default; }
 body[data-page='lock'] { background: var(--paper); }
 
