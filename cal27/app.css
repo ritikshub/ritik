@@ -217,6 +217,7 @@ body[data-phase='night'] .snow { fill: oklch(0.62 0.05 285); }
 .tally { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s4); padding: var(--s5) 0; }
 .week { display: flex; gap: 2px; }
 .week button { display: grid; justify-items: center; gap: 2px; padding: var(--s1); color: var(--muted); font-size: var(--t-small); }
+.week .peak-mark { width: 42px; height: 47px; }
 .week button.shown { color: var(--ink); background: var(--rule); font-weight: 800; }
 
 .peak-mark { flex: none; overflow: visible; }
@@ -310,8 +311,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .items small { color: var(--muted); white-space: nowrap; }
 @media (hover: hover) {
   .items li { position: relative; }
-  .items li:not(:has(> .chip)) > .icon { position: absolute; right: 0; background: var(--paper); border-radius: 0; }
-  .items li:not(:has(> .chip)) > .icon:has(+ .icon) { right: 32px; }
+  .items li:not(:has(> .chip:not(.quiet))) > .icon { position: absolute; right: 0; background: var(--paper); border-radius: 0; }
+  /* A chip that only shows on hover lies over the row's end, so it takes no room from the words. */
+  .items li > .chip.quiet { position: absolute; right: 32px; background: var(--paper); }
+  .items li:not(:has(> .chip:not(.quiet))) > .icon:has(+ .icon) { right: 32px; }
   .items li .icon, .items li .quiet, .part > header:not(.months) .icon { opacity: 0; }
   .items li:hover .quiet, .items li:focus-within .quiet { opacity: 1; }
   .items li:hover .icon, .items li:focus-within .icon,
@@ -471,6 +474,8 @@ body[data-page='today'] .spread { min-height: max(360px, calc(100vh - 500px)); }
 .blocks .block.shared { white-space: nowrap; font-size: 0.9375rem; line-height: 1; padding-block: 0; }
 .blocks .block span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .blocks .block:hover { background: color-mix(in oklch, var(--kind) 88%, black); z-index: 1; }
+.blocks .block.tail, .blocks .block.tail:hover { background: linear-gradient(90deg, var(--kind) var(--solid), color-mix(in oklch, var(--kind) 26%, var(--paper)) 0); }
+.blocks .block.tail:hover { filter: brightness(0.94); }
 .blocks .block.dim { opacity: 0.14; }
 .blocks .block.fresh { animation: unroll 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes unroll { from { clip-path: inset(0 100% 0 0 round 4px); } to { clip-path: inset(0 round 4px); } }

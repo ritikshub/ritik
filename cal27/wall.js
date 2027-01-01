@@ -212,11 +212,15 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
       Array.from({ length: count }, (_, i) => dayBox(`${month}-${L.pad(i + 1)}`, now, days, plans)),
       ridge(Array.from({ length: 31 }, (_, i) => `${month}-${L.pad(i + 1)}`).map((d, i) => (i < count ? d : '9')), now, days),
       h('div', { class: 'blocks' }, holidayNames(month, count, blocks), blocks.map(({ plan, start, end, lane, lanes }) => {
-        const low = Object.keys(HOLIDAYS).some((d) => d.startsWith(month) && start <= Number(d.slice(8)) && Number(d.slice(8)) <= end);
+        const holy = Object.keys(HOLIDAYS).filter((d) => d.startsWith(month)).map((d) => Number(d.slice(8)));
+        const low = holy.some((d) => start <= d && d <= end);
+        // A plan of a day or two has no room for its name, so its note runs on, paler, over the empty days after it.
+        const stops = [count + 1, start + 4, ...blocks.map((b) => b.start).filter((x) => x > end), ...holy.filter((x) => x > end)];
+        const last = lanes === 1 && end - start < 2 ? Math.min(...stops) - 1 : end;
         return h('button', {
           type: 'button', title: `${plan.title}, ${span(plan)}`,
-          class: `block ${plan.kind}${low ? ' low' : ''}${lanes > 1 ? ' shared' : ''}${only && only !== kindOf(plan) ? ' dim' : ''}${plan.id === fresh ? ' fresh' : ''}`,
-          style: `grid-column:${start}/${end + 1};--lane:${lane};--lanes:${lanes}`,
+          class: `block ${plan.kind}${low ? ' low' : ''}${lanes > 1 ? ' shared' : ''}${last > end ? ' tail' : ''}${only && only !== kindOf(plan) ? ' dim' : ''}${plan.id === fresh ? ' fresh' : ''}`,
+          style: `grid-column:${start}/${last + 1};--lane:${lane};--lanes:${lanes};--solid:${((end - start + 1) / (last - start + 1)) * 100}%`,
           onclick: () => open({ plan }),
         }, h('span', {}, plan.title));
       })));

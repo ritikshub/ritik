@@ -46,7 +46,8 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeri
 function peak(pct) {
   const width = 28;
   const height = 22;
-  const p = pct / 100;
+  // The fill is by area, not height: a triangle half as high is already three quarters full.
+  const p = 1 - Math.sqrt(1 - pct / 100);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `-2 -12 ${width + 4} ${height + 14}`);
   svg.setAttribute('width', width + 4);
@@ -729,6 +730,8 @@ function calendarPage() {
           button('Plan something', () => wall.open({ from: picked }), 'primary'),
           picked !== now && button('Back to today', () => pick(now), 'link'))),
       events.length > 0 && h('section', {}, h('h3', {}, 'Meetings'), eventList(events)),
+      picked >= now && h('section', {},
+        adder('month-todo', picked === now ? 'Add a to-do for today' : `Add a to-do for ${nice(picked, { day: 'numeric', month: 'short' })}`, 'Add', (title) => addTodo(title, picked))),
       h('section', { class: 'brief' },
         h('p', {}, p.total ? `${p.done} of ${p.total} done` : picked < now ? 'Nothing was written down.' : 'Nothing to do yet.'),
         active.length > 0 && h('p', { class: 'muted' }, `${active.join('. ')}.`),
