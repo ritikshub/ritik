@@ -16,7 +16,9 @@ const PAGES = [
   ['goals', 'Goals', '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>'],
   ['fitness', 'Fitness', '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'],
   ['books', 'Books', '<path d="M12 6C10 4 7 4 4 5v13c3-1 6-1 8 1 2-2 5-2 8-1V5c-3-1-6-1-8 1v13"/>'],
+  ['review', 'Review', '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>'],
 ];
+const GEAR = '<path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/>';
 
 const today = () => L.dayKey(new Date());
 const ui = {
@@ -30,6 +32,9 @@ const ui = {
   fresh: null, // just ticked, so it can pop
   from: { week: null, month: null }, // the week and month open on Goals, null follows today
   book: null,
+  nextBook: null, // the book to open once the Books page shows
+  review: null, // the week being looked back on, null follows today
+  query: '',
   shown: null,
 };
 
@@ -136,9 +141,34 @@ function addTodo(title, date, priority = false) {
   return id;
 }
 
-function addHabit(title, day) {
+// The days of the week a habit is for. Sunday is 0.
+const HABIT_DAYS = [['Every day', null], ['Mon to Fri', [1, 2, 3, 4, 5]], ['Mon to Sat', [1, 2, 3, 4, 5, 6]], ['Weekends', [0, 6]]];
+const daysAt = (days) => Math.max(0, HABIT_DAYS.findIndex(([, d]) => String(d) === String(days ?? null)));
+
+function addHabit(title, day, days = null) {
   const now = today();
-  put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null });
+  const id = newId('habit');
+  put({ id, type: 'habit', title, from: day < now ? day : now, to: null, ...(days && { days }) });
+  return id;
+}
+
+// Puts an unfinished to-do on tomorrow, so it stops counting against today and the days behind it.
+function later(item) {
+  const before = records[item.id];
+  change(item.id, { date: L.addDays(today(), 1) });
+  render(true);
+  tell('Moved to tomorrow', () => put(before));
+}
+
+function habitDays(item) {
+  const at = daysAt(records[item.id].days);
+  return button(HABIT_DAYS[at][0], () => {
+    const before = records[item.id];
+    const [name, days] = HABIT_DAYS[(at + 1) % HABIT_DAYS.length];
+    put({ ...before, days });
+    render(true);
+    tell(`${before.title} is now for: ${name}`, () => put(before));
+  }, `chip${at ? '' : ' quiet'}`, 'Change the days');
 }
 
 function toggle(item, day) {
@@ -159,6 +189,8 @@ function itemRow(item, day) {
     h('label', { class: 'tick' }, box),
     editable(item.id, item.title, (title) => change(item.id, { title })),
     carried && h('small', {}, `from ${nice(item.date, { day: 'numeric', month: 'short' })}`),
+    item.kind === 'todo' && !item.done && day === today() && button('Later', () => later(item), 'chip quiet', 'Move to tomorrow'),
+    item.kind === 'habit' && habitDays(item),
     remover(item.id, () => change(item.id, item.kind === 'todo' ? { del: true } : { to: today() })));
 }
 
@@ -237,15 +269,13 @@ function todayHero() {
 function tally(day) {
   const now = today();
   const p = L.progress(records, day, now);
-  const pts = L.points(records);
   const run = L.streak(records, now);
   const left = p.total - p.done;
   return h('header', { class: 'tally' },
     h('div', {},
       h('p', { class: 'climb' },
         !p.total ? 'Add something to start climbing' : !left ? 'You are at the top' : `${left} more to the top`),
-      h('p', { class: 'muted' },
-        `${p.done} of ${p.total} done. ${run} day streak, ${pts} points, level ${L.level(pts)}.`),
+      h('p', { class: 'muted' }, `${p.done} of ${p.total} done. ${run} day streak.`),
       day === now && run > 0 && L.toKeepStreak(p) > 0 &&
         h('p', { class: 'nudge' }, `${L.toKeepStreak(p)} more today keeps your streak.`)),
     h('div', { class: 'week', role: 'group', 'aria-label': 'Last seven days' },
@@ -277,6 +307,8 @@ function todayPage() {
     date.hidden = when.value !== 'pick';
     date.required = !date.hidden;
   });
+  const habitFor = h('select', { id: 'habit-days', 'aria-label': 'Which days' },
+    HABIT_DAYS.map(([name], i) => h('option', { value: i }, name)));
 
   return [
     tally(day),
@@ -302,7 +334,11 @@ function todayPage() {
             habits.length === 0 && h('div', { class: 'starters' },
               ['Walk 20 minutes', 'Read 10 pages', 'Drink more water', 'Sleep by 11'].map((title) =>
                 button(`+ ${title}`, () => { addHabit(title, day); render(true); }))),
-            adder('habit', 'New habit', 'Add', (title) => addHabit(title, day)))),
+            adder('habit', 'New habit', 'Add', (title) => {
+              const [name, days] = HABIT_DAYS[Number(habitFor.value)];
+              const id = addHabit(title, day, days);
+              if (!L.habitOn({ days }, day)) tell(`Added for: ${name}`, () => change(id, { del: true }));
+            }, habitFor))),
         day <= now && h('section', { class: 'daily' }, gymAsk(day, true))),
       h('div', {},
         day <= now && part(day === now ? 'What happened today' : 'What happened that day', null, dayNote(day)),
@@ -507,6 +543,30 @@ function gymCalendar(day) {
       })));
 }
 
+// How far to run in 2027, and how far along that is.
+function runTarget(runs) {
+  const now = today();
+  const goal = records.runGoal?.km;
+  const save = (text) => {
+    const n = parseFloat(text);
+    if (n >= 0) put({ id: 'runGoal', type: 'target', km: Math.min(n, 100000) });
+  };
+  if (!goal) {
+    const input = h('input', { id: 'run-goal', type: 'number', min: 1, max: 100000, step: 'any', placeholder: 'Km to run in 2027', 'aria-label': 'Km to run in 2027', autocomplete: 'off' });
+    return h('form', { class: 'row target', onsubmit: (e) => { e.preventDefault(); save(input.value); render(true); } },
+      input, h('button', { class: 'primary' }, 'Set target'));
+  }
+  const done = runs.filter((r) => r.date.startsWith('2027')).reduce((sum, r) => sum + r.km, 0);
+  const left = goal - done;
+  const daysLeft = now < '2027-01-01' ? 365 : Math.round((L.parseDay('2027-12-31') - L.parseDay(now)) / 86400000) + 1;
+  const weeks = Math.max(1, Math.ceil(daysLeft / 7));
+  return h('div', { class: 'target' },
+    peak(Math.min(100, Math.round((done / goal) * 100))),
+    h('div', {},
+      h('p', {}, `${km(done)} of `, editable('runGoal', km(goal), save), ' in 2027'),
+      h('p', { class: 'muted' }, left > 0 ? `${km(left)} to go, about ${km(left / weeks)} a week.` : 'Target reached.')));
+}
+
 function fitnessPage() {
   const now = today();
   const day = ui.gymDay && ui.gymDay < now ? ui.gymDay : now;
@@ -520,6 +580,7 @@ function fitnessPage() {
       h('div', {},
         part('Running', day === now ? null : `for ${nice(day, { day: 'numeric', month: 'long' })}`, runForm(day)),
         part('Your runs', null,
+          runTarget(runs),
           runs.length
             ? [h('p', { class: 'muted' }, `${total(now.slice(0, 7))} this month, ${total('2027')} in 2027. Longest ${km(Math.max(...runs.map((r) => r.km)))}.`),
               h('ul', { class: 'items' }, runs.map((r) =>
@@ -652,7 +713,7 @@ function calendarPage() {
   const now = today();
   const month = ui.month || now.slice(0, 7);
   const picked = ui.picked || now;
-  const all = L.dayItems(records, picked, now).all.filter((i) => i.kind === 'todo' || i.kind === 'habit');
+  const p = L.progress(records, picked, now);
   const active = [L.gymDays(records).has(picked) && 'Went to the gym', ...L.runs(records).filter((r) => r.date === picked).map((r) => `Ran ${ran(r)}`)].filter(Boolean);
   const events = store.eventsOn(picked);
   const plans = wall.planList(picked);
@@ -668,21 +729,18 @@ function calendarPage() {
           button('Plan something', () => wall.open({ from: picked }), 'primary'),
           picked !== now && button('Back to today', () => pick(now), 'link'))),
       events.length > 0 && h('section', {}, h('h3', {}, 'Meetings'), eventList(events)),
-      h('section', {},
-        h('h3', {}, 'To do'),
-        list(all, picked, picked < now ? 'Nothing was written down.' : 'Nothing yet.'),
-        adder('cal-add', 'Add a to-do', 'Add', (title) => addTodo(title, picked)),
-        active.length > 0 && h('p', { class: 'muted active' }, `${active.join('. ')}.`)),
-      picked <= now && h('section', {}, h('h3', {}, 'What happened'), dayNote(picked)),
-      h('section', {},
-        h('h3', {}, `Goals for ${MONTHS[Number(month.slice(5)) - 1]}`),
-        aimsBrief('month', `${month}-01`, 'Set goals for this month')),
+      h('section', { class: 'brief' },
+        h('p', {}, p.total ? `${p.done} of ${p.total} done` : picked < now ? 'Nothing was written down.' : 'Nothing to do yet.'),
+        active.length > 0 && h('p', { class: 'muted' }, `${active.join('. ')}.`),
+        button(picked === now ? 'Open today' : 'Open this day', () => openDay(picked), 'link plain'),
+        button(`Goals for ${MONTHS[Number(month.slice(5)) - 1]}`, () => { ui.from.month = `${month}-01`; location.hash = 'goals'; }, 'link plain')),
       comingUp({ records, now, open: pick })))];
 }
 
+const openDay = (day) => { location.hash = 'today'; go(day); };
+
 const wall = makeWall({
-  records, put, newId, tell, render,
-  openDay: (day) => { location.hash = 'today'; go(day); },
+  records, put, newId, tell, render, openDay,
   openMonth: (month) => { pickMonth(month); location.hash = 'calendar'; },
 });
 
@@ -699,23 +757,148 @@ function calendarHero() {
 function wideHero(title, more) {
   return h('div', { class: 'intro' },
     h('h1', {}, title),
-    more,
-    h('p', {}, 'My word is', editable('word', records.word?.value || 'Unwritten', (value) => put({ id: 'word', type: 'word', value }), 'word')));
+    more);
 }
 
-function yearPage() {
+const yearPage = () => [wall.page(today(), L.history(records, today()))];
+
+/* ---------- settings: the backup, the passcode, this device ---------- */
+
+const settings = h('dialog', { class: 'sheet settings', onclick: (e) => { if (e.target === settings) settings.close(); } });
+
+// A backup is the file `Download backup` made: every record under its own name.
+async function restoreFrom(file, say) {
+  let list = [];
+  try {
+    list = Object.values(JSON.parse(await file.text()))
+      .filter((r) => r && typeof r.id === 'string' && /^[\w:.-]+$/.test(r.id) && r.id !== '__proto__' && typeof r.type === 'string' && typeof r.u === 'number');
+  } catch { /* not a backup */ }
+  if (!list.length) return say('That file is not a planner backup.');
+  const n = store.restore(list);
+  say(n ? `Brought back ${n} ${n === 1 ? 'thing' : 'things'}.` : 'Everything in that backup is already here.');
+}
+
+function openSettings(said = '') {
+  const note = h('p', { class: 'muted', role: 'status' }, said);
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Backup file' });
+  file.addEventListener('change', () => file.files[0] && restoreFrom(file.files[0], (text) => (note.textContent = text)));
+  const away = (then) => () => { settings.close(); then(); };
+  settings.replaceChildren(
+    h('header', {}, h('h2', {}, 'Settings'), button(icon(CLOSE), () => settings.close(), 'icon', 'Close')),
+    h('div', { class: 'stack' },
+      button('Download backup', store.backup, 'primary'),
+      button('Restore a backup', () => file.click()), file,
+      !store.connected() && button('Connect GitHub', away(() => lockScreen('key'))),
+      button(store.hasPasscode() ? 'Change passcode' : 'Set a passcode', away(() => lockScreen('new'))),
+      store.hasPasscode() && button('Lock now', away(leave)),
+      store.hasPasscode() && button(
+        ui.sure !== 'out' ? 'Remove from this device'
+          : store.unsynced() ? `Sure? ${store.unsynced()} changes are not on GitHub and will be lost` : 'Sure? It stays on GitHub',
+        () => { if (ui.sure === 'out') store.forget(); else { ui.sure = 'out'; openSettings(); } })),
+    note);
+  if (!settings.open) settings.showModal();
+}
+settings.addEventListener('close', () => (ui.sure = null));
+
+/* ---------- review: search, and a week to look back on ---------- */
+
+const KIND_NAMES = { todo: 'To-do', plan: 'Plan', note: 'Note', lesson: 'Learning', book: 'Book', goal: 'Goal', step: 'Goal step', habit: 'Habit' };
+
+// A few words around the place where the search matched.
+function around(text, q) {
+  const at = Math.max(0, text.toLowerCase().indexOf(q.trim().toLowerCase()) - 40);
+  const cut = text.slice(at, at + 120).replace(/\s+/g, ' ').trim();
+  return `${at ? '…' : ''}${cut}${at + 120 < text.length ? '…' : ''}`;
+}
+
+function openFound(r) {
+  const now = today();
+  if (r.type === 'todo') return openDay(r.done || (r.date < now ? now : r.date));
+  if (r.type === 'note') return openDay(r.date);
+  if (r.type === 'habit') return openDay(r.to && r.to <= now ? L.addDays(r.to, -1) : now);
+  if (r.type === 'plan') { pick(r.from); location.hash = 'calendar'; return; }
+  if (r.type === 'book' || r.type === 'lesson') { ui.nextBook = r.book || r.id; location.hash = 'books'; return; }
+  if (r.type === 'aim') ui.from[r.span] = r.from;
+  location.hash = 'goals';
+}
+
+function found(q) {
+  if (q.trim().length < 2) return [];
+  const hits = L.find(records, q);
+  if (!hits.length) return [h('p', { class: 'muted' }, 'Nothing found.')];
+  const short = { day: 'numeric', month: 'short' };
+  return [h('ul', { class: 'coming found' }, hits.map((r) => {
+    const day = r.done || r.date || r.from;
+    const kind = r.type === 'aim' ? `${r.span === 'week' ? 'Week' : 'Month'} goal` : KIND_NAMES[r.type];
+    return h('li', {},
+      button(around(r.title || r.text, q), () => openFound(r)),
+      h('small', {}, [kind, r.type !== 'habit' && day && nice(day, short)].filter(Boolean).join(', ')));
+  }))];
+}
+
+function reviewPage() {
+  const now = today();
+  const thisWeek = L.periodStart('week', now);
+  const from = ui.review || thisWeek;
+  const w = L.weekOf(records, from, now);
+  const short = { day: 'numeric', month: 'short' };
+  const turn = (n) => { const next = L.addDays(from, 7 * n); ui.review = next === thisWeek ? null : next; render(true); };
+  const name = from === thisWeek ? 'This week' : from === L.addDays(thisWeek, -7) ? 'Last week' : `Week of ${nice(from, short)}`;
+  const aims = L.aimsIn(records, 'week', from);
+  const sums = [
+    `${w.done.length} ${w.done.length === 1 ? 'to-do' : 'to-dos'} done`,
+    `${w.gym} gym ${w.gym === 1 ? 'day' : 'days'}`,
+    `${km(w.km)} run`,
+    aims.length > 0 && `${aims.filter((a) => a.done).length} of ${aims.length} week goals`,
+  ].filter(Boolean);
+
+  const results = h('div', { class: 'results' }, found(ui.query));
+  const box = h('input', { id: 'search', type: 'search', value: ui.query, maxlength: 80, autocomplete: 'off', placeholder: 'Search to-dos, plans, notes and learnings', 'aria-label': 'Search' });
+  box.addEventListener('input', () => { ui.query = box.value; results.replaceChildren(...found(ui.query)); });
+
   return [
-    wall.page(today(), L.history(records, today())),
-    part('Your data', null,
-      h('div', { class: 'row' },
-        button('Download backup', store.backup, 'primary'),
-        !store.connected() && button('Connect GitHub', () => lockScreen('key')),
-        button(store.hasPasscode() ? 'Change passcode' : 'Set a passcode', () => lockScreen('new')),
-        store.hasPasscode() && button('Lock now', leave),
-        store.hasPasscode() && button(
-          ui.sure !== 'out' ? 'Remove from this device'
-            : store.unsynced() ? `Sure? ${store.unsynced()} changes are not on GitHub and will be lost` : 'Sure? It stays on GitHub',
-          () => { if (ui.sure === 'out') store.forget(); else { ui.sure = 'out'; render(true); } }))),
+    h('section', { class: 'part search' }, h('div', { class: 'row' }, box), results),
+    h('header', { class: 'tally' },
+      h('div', {},
+        h('p', { class: 'climb' }, name),
+        h('p', { class: 'muted' }, `${nice(from, short)} to ${nice(w.days[6], short)}. ${sums.join(', ')}.`)),
+      h('div', { class: 'turn' },
+        button(icon(LEFT), () => turn(-1), 'icon', 'Earlier week'),
+        from < thisWeek && button(icon(RIGHT), () => turn(1), 'icon', 'Later week'),
+        from !== thisWeek && button('This week', () => { ui.review = null; render(true); }, 'link')),
+      h('div', { class: 'week', role: 'group', 'aria-label': 'The days of this week' },
+        w.days.map((key) => {
+          const pct = key <= now ? L.progress(records, key, now).pct : 0;
+          const label = `${nice(key, { weekday: 'long', day: 'numeric', month: 'short' })}, ${pct}% done`;
+          return h('button', { type: 'button', title: label, 'aria-label': label, onclick: () => openDay(key) },
+            peak(pct), h('span', {}, nice(key, { weekday: 'narrow' })));
+        }))),
+    h('div', { class: 'spread' },
+      h('div', {},
+        part('Done', w.done.length ? String(w.done.length) : null,
+          w.done.length
+            ? h('ul', { class: 'items' }, w.done.map((t) => h('li', { class: 'done' },
+                h('span', { class: 'editable' }, h('span', { class: 'title' }, t.title)),
+                h('small', {}, nice(t.done, { weekday: 'short', day: 'numeric' })))))
+            : h('p', { class: 'muted' }, `No to-do was ticked ${from === thisWeek ? 'this' : 'that'} week.`)),
+        part('Habits', null,
+          w.habits.length
+            ? h('ul', { class: 'items' }, w.habits.map((x) => h('li', {},
+                peak(Math.round((x.done / x.of) * 100)),
+                h('span', { class: 'editable' }, x.title),
+                h('small', {}, `${x.done} of ${x.of} days`))))
+            : h('p', { class: 'muted' }, `No habits were running ${from === thisWeek ? 'this' : 'that'} week.`)),
+        aims.length > 0 && part('Week goals', null,
+          h('ul', { class: 'items' }, aims.map((a) => h('li', { class: a.done ? 'done' : '' },
+            h('span', { class: 'editable' }, h('span', { class: 'title' }, a.title)),
+            h('small', {}, a.done ? 'Done' : 'Not done')))))),
+      h('div', {},
+        part('What happened', null,
+          w.notes.length
+            ? w.notes.map((n) => h('div', { class: 'diary' },
+                button(nice(n.date, { weekday: 'long', day: 'numeric', month: 'short' }), () => openDay(n.date), 'link plain'),
+                h('p', {}, n.text)))
+            : h('p', { class: 'muted' }, `No notes were written ${from === thisWeek ? 'this' : 'that'} week.`)))),
   ];
 }
 
@@ -737,6 +920,7 @@ const countdown = h('p', { class: 'countdown' });
 const nav = h('nav', { class: 'glass' },
   h('div', { class: 'logo' }, '2027'),
   PAGES.map(([id, label, paths]) => h('a', { href: `#${id}`, title: label }, icon(paths), h('span', {}, label))),
+  button([icon(GEAR), h('span', {}, 'Settings')], () => openSettings(), 'gear', 'Settings'),
   countdown,
   saved);
 
@@ -752,7 +936,7 @@ function showStatus() {
   saved.toggleAttribute('data-quiet', store.status === 'Saved');
 }
 
-const WIDE = ['calendar', 'year', 'goals', 'fitness', 'books'];
+const WIDE = ['calendar', 'year', 'goals', 'fitness', 'books', 'review'];
 
 const page = () => {
   const id = location.hash.slice(1);
@@ -866,11 +1050,11 @@ function render(asked = false) {
   scene.toggleAttribute('hidden', !scenic);
   banner.toggleAttribute('hidden', scenic);
   const now = today();
-  setBanner(banner, current, now < '2027' ? 0 : now > '2028' ? 12 : Number(now.slice(5, 7)));
+  setBanner(banner, current === 'review' ? 'goals' : current, now < '2027' ? 0 : now > '2028' ? 12 : Number(now.slice(5, 7)));
   const name = PAGES.find((p) => p[0] === current)[1];
   heroText.replaceChildren(...[current === 'today' ? todayHero() : current === 'calendar' ? calendarHero() : wideHero(name)].flat());
 
-  const views = { today: todayPage, goals: goalsPage, fitness: fitnessPage, books: booksPage, calendar: calendarPage, year: yearPage };
+  const views = { today: todayPage, goals: goalsPage, fitness: fitnessPage, books: booksPage, calendar: calendarPage, year: yearPage, review: reviewPage };
   // Nobody asked for this redraw, so choices made but not yet submitted stay.
   const chosen = asked ? [] : [...content.querySelectorAll('select[id], input[id]:not([type=checkbox]), textarea[id]:not(.note)')].map((el) => [el.id, el.value]);
   content.replaceChildren(...[views[current]()].flat(2).filter(Boolean));
@@ -894,7 +1078,7 @@ function render(asked = false) {
 
 function start() {
   ui.sure = null;
-  root.replaceChildren(nav, h('main', {}, hero, content), toast, wall.dialog);
+  root.replaceChildren(nav, h('main', {}, hero, content), toast, wall.dialog, settings);
   render(true);
 }
 
@@ -904,7 +1088,7 @@ store.onChange((what) => {
   else render();
 });
 
-addEventListener('hashchange', () => { ui.editing = ui.sure = ui.book = null; if (page() !== 'goals') ui.from = { week: null, month: null }; scrollTo(0, 0); render(true); store.sync(); });
+addEventListener('hashchange', () => { ui.editing = ui.sure = null; ui.book = ui.nextBook; ui.nextBook = null; if (page() !== 'goals') ui.from = { week: null, month: null }; scrollTo(0, 0); render(true); store.sync(); });
 
 let lastSeen = today();
 setInterval(() => {

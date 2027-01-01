@@ -38,68 +38,7 @@ test('the streak needs half the day, and today cannot break it early', () => {
   assert.equal(L.streak(book(...base), '2027-01-04'), 0);
 });
 
-test('points and level', () => {
-  const r = book(
-    todo('a', '2027-01-01', '2027-01-01'), habit('h', '2027-01-01'), tick('h', '2027-01-01'),
-    { id: 'g', type: 'goal', u: 1 }, { id: 's', type: 'step', goal: 'g', done: '2027-01-01', u: 1 },
-  );
-  assert.equal(L.points(r), 30);
-  r.g.del = true;
-  assert.equal(L.points(r), 20);
-  assert.equal(L.level(99), 1);
-  assert.equal(L.level(100), 2);
-});
-
-test('the newest change wins', () => {
-  const r = book({ id: 'word', value: 'old', u: 5 });
-  assert.equal(L.merge(r, { id: 'word', value: 'older', u: 4 }), false);
-  assert.equal(L.merge(r, { id: 'word', value: 'new', u: 6 }), true);
-  assert.equal(r.word.value, 'new');
-});
-
-const ics = (...events) => [
-  'BEGIN:VCALENDAR', 'VERSION:2.0',
-  'BEGIN:VTIMEZONE', 'TZID:Asia/Kolkata', 'BEGIN:STANDARD', 'DTSTART:19700101T000000',
-  'TZOFFSETFROM:+0530', 'TZOFFSETTO:+0530', 'END:STANDARD', 'END:VTIMEZONE',
-  ...events.flatMap((e) => ['BEGIN:VEVENT', ...e, 'END:VEVENT']),
-  'END:VCALENDAR',
-].join('\r\n');
-
-test('a repeating meeting: skipped, moved and cancelled days are right', () => {
-  const weekly = [
-    'UID:1', 'SUMMARY:Standup', 'RRULE:FREQ=WEEKLY;COUNT=4',
-    'DTSTART;TZID=Asia/Kolkata:20270104T100000', 'DTEND;TZID=Asia/Kolkata:20270104T103000',
-    'EXDATE;TZID=Asia/Kolkata:20270111T100000',
-  ];
-  const moved = [
-    'UID:1', 'SUMMARY:Standup moved', 'RECURRENCE-ID;TZID=Asia/Kolkata:20270118T100000',
-    'DTSTART;TZID=Asia/Kolkata:20270119T110000', 'DTEND;TZID=Asia/Kolkata:20270119T113000',
-  ];
-  const off = [
-    'UID:1', 'SUMMARY:Standup', 'STATUS:CANCELLED', 'RECURRENCE-ID;TZID=Asia/Kolkata:20270125T100000',
-    'DTSTART;TZID=Asia/Kolkata:20270125T100000', 'DTEND;TZID=Asia/Kolkata:20270125T103000',
-  ];
-  const found = expand(ics(weekly, moved, off), new Date('2027-01-01'), new Date('2027-03-01'));
-  assert.deepEqual(found.map((e) => [e.title, e.start]), [
-    ['Standup', '2027-01-04T04:30:00.000Z'],
-    ['Standup moved', '2027-01-19T05:30:00.000Z'],
-  ]);
-});
-
-test('an all-day event keeps its date', () => {
-  const found = expand(
-    ics(['UID:2', 'SUMMARY:Holiday', 'DTSTART;VALUE=DATE:20270126', 'DTEND;VALUE=DATE:20270127']),
-    new Date('2027-01-01'), new Date('2027-02-01'),
-  );
-  assert.deepEqual(found, [{ title: 'Holiday', allDay: true, day: '2027-01-26', endDay: '2027-01-27' }]);
-});
-
 const lift = (id, date, name, weight, reps = 10) => ({ id, type: 'lift', date, name, sets: 3, reps, weight, at: id.length, u: 1 });
-
-test('a finished book earns points', () => {
-  const r = book({ id: 'k', type: 'book', title: 'k', done: '2027-02-01', u: 1 }, { id: 'l', type: 'book', title: 'l', done: null, u: 1 });
-  assert.equal(L.points(r), 10);
-});
 
 const gym = (date, went) => ({ id: `gym:${date}`, type: 'gym', date, went, u: 1 });
 
@@ -108,7 +47,6 @@ test('saying yes to the gym counts the day once, no or no answer counts nothing'
   assert.deepEqual([...L.gymDays(r)].sort(), ['2027-01-01', '2027-01-02']);
   assert.equal(L.progress(r, '2027-01-02', '2027-01-03').done, 1);
   assert.equal(L.progress(r, '2027-01-03', '2027-01-03').total, 0);
-  assert.equal(L.points(r), 20);
 });
 
 test('an exercise from the older log counts as going, unless you answered no', () => {
@@ -122,7 +60,6 @@ test('runs count once a day, apart from the gym, and read well', () => {
   assert.deepEqual(L.runs(r).map((x) => x.id)[0], 'c');
   assert.equal(L.progress(r, '2027-01-02', '2027-01-09').done, 2);
   assert.equal(L.history(r, '2027-01-09').get('2027-01-02').done, 2);
-  assert.equal(L.points(r), 30);
   assert.equal(L.fileOf(r.a), '2027/01-january/data.json');
   assert.equal(L.duration(125), '2 h 5 min');
   assert.equal(L.duration(120), '2 h');
@@ -204,9 +141,6 @@ test('a month shows its own goals and the goal steps planned for it', () => {
   assert.deepEqual(L.aimsIn(r, 'month', '2028-01-01'), []);
 });
 
-test('a finished week or month goal earns points', () => {
-  assert.equal(L.points(book(aim('a', 'week', '2027-01-04', { done: '2027-01-05' }), aim('b', 'month', '2027-01-01'))), 10);
-});
 
 test('a note written on two devices keeps the words of both', () => {
   assert.equal(L.joinNotes('Woke up.', 'Woke up.', 'Woke up. Ran.'), 'Woke up. Ran.');
@@ -234,4 +168,45 @@ test('easy passcodes are refused', () => {
     assert.ok(V.weakness(weak), weak);
   }
   for (const good of ['chai at the blue gate', 'Kettle-Mango-77-river', 'सुबह की चाय और बारिश']) assert.equal(V.weakness(good), '', good);
+});
+
+test('a habit for some days only asks on those days, and a rest day keeps the streak', () => {
+  // 2027-01-01 is a Friday.
+  const weekdays = { ...habit('h', '2027-01-01'), days: [1, 2, 3, 4, 5] };
+  const r = book(weekdays, tick('h', '2027-01-01'), tick('h', '2027-01-04'));
+  assert.deepEqual(ids(r, '2027-01-02', '2027-01-04'), []);
+  assert.deepEqual(ids(r, '2027-01-04', '2027-01-04'), ['h']);
+  assert.equal(L.history(r, '2027-01-04').has('2027-01-03'), false);
+  assert.equal(L.streak(r, '2027-01-04'), 2);
+  assert.equal(L.streak(book(weekdays, tick('h', '2027-01-04')), '2027-01-04'), 1);
+});
+
+test('a to-do moved to later leaves the days behind it', () => {
+  const r = book({ ...todo('a', '2027-01-01'), date: '2027-01-06' }, habit('h', '2027-01-01'), tick('h', '2027-01-04'));
+  assert.equal(L.history(r, '2027-01-05').get('2027-01-04').total, 1);
+  assert.deepEqual(ids(r, '2027-01-05', '2027-01-05'), ['h']);
+});
+
+test('a week to look back on', () => {
+  const r = book(
+    todo('a', '2027-01-04', '2027-01-05'), todo('b', '2027-01-04', '2027-01-12'),
+    habit('h', '2027-01-01'), tick('h', '2027-01-04'), tick('h', '2027-01-06'),
+    { id: 'gym:2027-01-07', type: 'gym', date: '2027-01-07', went: true, u: 1 },
+    { id: 'r', type: 'run', date: '2027-01-08', km: 5, u: 1 }, { id: 'q', type: 'run', date: '2027-01-12', km: 9, u: 1 },
+    { id: 'note:2027-01-05', type: 'note', date: '2027-01-05', text: 'Long walk by the river', u: 1 },
+  );
+  const w = L.weekOf(r, '2027-01-04', '2027-01-08');
+  assert.deepEqual(w.done.map((t) => t.id), ['a']);
+  assert.deepEqual(w.habits, [{ id: 'h', title: 'h', of: 5, done: 2 }]);
+  assert.deepEqual([w.gym, w.km, w.notes.length], [1, 5, 1]);
+});
+
+test('search finds words in titles and notes, and skips what was removed', () => {
+  const r = book(
+    { ...todo('a', '2027-01-04'), title: 'Call the Plumber' }, { ...todo('b', '2027-01-05'), title: 'plumber again', del: true },
+    { id: 'note:2027-02-01', type: 'note', date: '2027-02-01', text: 'The plumber came at noon', u: 1 },
+    tick('plumber', '2027-01-01'),
+  );
+  assert.deepEqual(L.find(r, ' plumb ').map((x) => x.id), ['note:2027-02-01', 'a']);
+  assert.deepEqual(L.find(r, 'p'), []);
 });

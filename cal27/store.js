@@ -329,6 +329,25 @@ export function eventsOn(day) {
   });
 }
 
+// Takes in a backup file: what is missing here comes back, and for the rest the newest change stays.
+export function restore(incoming) {
+  let taken = 0;
+  for (const r of incoming) {
+    if (!merge(records, r)) continue;
+    dirty.add(r.id);
+    taken++;
+  }
+  if (!taken) return 0;
+  persist();
+  if (key) {
+    setStatus('Saving…');
+    clearTimeout(timer);
+    timer = setTimeout(sync, 2000);
+  }
+  listener('data');
+  return taken;
+}
+
 export function backup() {
   const blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');

@@ -15,6 +15,9 @@ export const addDays = (key, n) => {
 export const live = (records, type) =>
   Object.values(records).filter((r) => r.type === type && !r.del);
 
+// A habit can be for some days of the week only (0 is Sunday). With no days named it is for every day.
+export const habitOn = (habit, day) => !habit.days || habit.days.includes(parseDay(day).getDay());
+
 export const tickId = (habitId, day) => `tick:${habitId}:${day}`;
 
 const byAge = (a, b) => (a.at || 0) - (b.at || 0);
@@ -35,7 +38,7 @@ export function dayItems(records, day, today) {
       priority: !!t.priority, date: t.date,
     }));
   const habits = live(records, 'habit')
-    .filter((h) => h.from <= day && (!h.to || day < h.to))
+    .filter((h) => h.from <= day && (!h.to || day < h.to) && habitOn(h, day))
     .sort(byAge)
     .map((h) => ({
       kind: 'habit', id: h.id, title: h.title,
@@ -72,34 +75,26 @@ export function history(records, today) {
   }
   for (const habit of live(records, 'habit')) {
     for (let d = habit.from; d <= today && (!habit.to || d < habit.to); d = addDays(d, 1)) {
-      add(d, !!records[tickId(habit.id, d)]?.on);
+      if (habitOn(habit, d)) add(d, !!records[tickId(habit.id, d)]?.on);
     }
   }
   for (const d of [...gymDays(records), ...runDays(records)]) if (d <= today) add(d, true);
   return days;
 }
 
+// A day that asked for nothing (a rest day) neither adds to the streak nor breaks it.
 export function streak(records, today, days = history(records, today)) {
-  const good = (day) => {
-    const p = days.get(day);
-    return !!p && p.done * 2 >= p.total;
-  };
-  let n = good(today) ? 1 : 0;
-  for (let d = addDays(today, -1); good(d); d = addDays(d, -1)) n++;
+  const good = (p) => !!p && p.done * 2 >= p.total;
+  const first = [...days.keys()].sort()[0];
+  let n = good(days.get(today)) ? 1 : 0;
+  for (let d = addDays(today, -1); first && d >= first; d = addDays(d, -1)) {
+    const p = days.get(d);
+    if (!p) continue;
+    if (!good(p)) break;
+    n++;
+  }
   return n;
 }
-
-export function points(records) {
-  const todos = live(records, 'todo').filter((t) => t.done).length;
-  const ticks = live(records, 'tick').filter((t) => t.on).length;
-  const goals = new Set(live(records, 'goal').map((g) => g.id));
-  const steps = live(records, 'step').filter((s) => s.done && goals.has(s.goal)).length;
-  const books = live(records, 'book').filter((b) => b.done).length;
-  const aims = live(records, 'aim').filter((a) => a.done).length;
-  return (todos + ticks + steps + aims + gymDays(records).size + runDays(records).size + books) * 10;
-}
-
-export const level = (pts) => 1 + Math.floor(pts / 100);
 
 export function goalSteps(records, goalId) {
   return live(records, 'step')
@@ -132,6 +127,36 @@ export function aimsIn(records, span, from) {
   return [...aims, ...live(records, 'goal').sort(byAge).flatMap((g) =>
     goalSteps(records, g.id).filter((s) => s.month === month)
       .map((s) => ({ id: s.id, title: s.title, done: s.done, area: areaOf(g), goal: g.title })))];
+}
+
+// One week to look back on: what got done, the habits kept, the gym, the running and the notes.
+export function weekOf(records, from, today) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
+  const inWeek = (day) => !!day && from <= day && day <= days[6];
+  const habits = live(records, 'habit').sort(byAge).map((h) => {
+    const asked = days.filter((d) => d <= today && h.from <= d && (!h.to || d < h.to) && habitOn(h, d));
+    return { id: h.id, title: h.title, of: asked.length, done: asked.filter((d) => records[tickId(h.id, d)]?.on).length };
+  }).filter((h) => h.of > 0);
+  return {
+    days,
+    done: live(records, 'todo').filter((t) => inWeek(t.done)).sort((a, b) => a.done.localeCompare(b.done) || byAge(a, b)),
+    habits,
+    gym: [...gymDays(records)].filter(inWeek).length,
+    km: live(records, 'run').filter((r) => inWeek(r.date)).reduce((sum, r) => sum + r.km, 0),
+    notes: live(records, 'note').filter((n) => inWeek(n.date) && n.text.trim()).sort((a, b) => a.date.localeCompare(b.date)),
+  };
+}
+
+const SEARCHED = ['todo', 'plan', 'note', 'lesson', 'book', 'goal', 'step', 'aim', 'habit'];
+
+// Everything written down that holds these words, newest first.
+export function find(records, words, most = 40) {
+  const q = words.trim().toLowerCase();
+  if (q.length < 2) return [];
+  return Object.values(records)
+    .filter((r) => !r.del && SEARCHED.includes(r.type) && (r.title || r.text || '').toLowerCase().includes(q))
+    .sort((a, b) => (b.done || b.date || b.from || '').localeCompare(a.done || a.date || a.from || '') || byAge(b, a))
+    .slice(0, most);
 }
 
 export const lessonsOf = (records, bookId) =>

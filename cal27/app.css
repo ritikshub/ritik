@@ -312,7 +312,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   .items li { position: relative; }
   .items li:not(:has(> .chip)) > .icon { position: absolute; right: 0; background: var(--paper); border-radius: 0; }
   .items li:not(:has(> .chip)) > .icon:has(+ .icon) { right: 32px; }
-  .items li .icon, .part > header:not(.months) .icon { opacity: 0; }
+  .items li .icon, .items li .quiet, .part > header:not(.months) .icon { opacity: 0; }
+  .items li:hover .quiet, .items li:focus-within .quiet { opacity: 1; }
   .items li:hover .icon, .items li:focus-within .icon,
   .part > header:hover .icon, .part > header:focus-within .icon { opacity: 1; }
 }
@@ -625,4 +626,27 @@ body[data-page='calendar'] .content { padding: 0; }
   .poster { overflow-x: auto; }
   .wall-row { width: max-content; grid-template-columns: 48px repeat(31, 46px); }
   .wall-month { position: sticky; left: 0; z-index: 2; background: var(--paper); }
+}
+
+/* ---------- settings, search, the look back, the running target ---------- */
+nav .gear { display: flex; flex-direction: column; gap: 2px; align-items: center; margin-top: var(--s3); padding: var(--s2) 0; font-size: var(--t-small); color: color-mix(in oklab, var(--on-cloth) 84%, var(--cloth)); }
+nav .gear:hover { background: color-mix(in oklab, var(--brass) 14%, var(--cloth)); color: var(--on-cloth); }
+.settings .stack { display: grid; gap: var(--s2); margin: var(--s3) 0; }
+.settings .stack button:not(.primary) { box-shadow: inset 0 0 0 1.5px var(--rule); }
+.settings [role='status'] { min-height: 1.4em; font-size: var(--t-small); }
+.search { padding: var(--s5) var(--s3) var(--s4); }
+.search .row { margin-top: 0; }
+.results:not(:empty) { margin-top: var(--s3); }
+.found button { overflow-wrap: anywhere; }
+body[data-page='review'] .tally { padding-inline: var(--s3); }
+body[data-page='review'] .spread { min-height: 0; }
+.diary + .diary { margin-top: var(--s4); }
+.diary p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.target { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
+.target .editable { display: inline; }
+.row.target { margin: 0 0 var(--s3); }
+.brief { display: grid; justify-items: start; gap: var(--s1); }
+@media (max-width: 760px) {
+  nav .gear { flex: none; margin: 0; padding: var(--s1) var(--s2); }
+  nav .gear span { display: none; }
 }
