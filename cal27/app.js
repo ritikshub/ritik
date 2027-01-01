@@ -1,0 +1,875 @@
+import * as L from './logic.js';
+import * as store from './store.js';
+import { makeScene, climb, makeBanner, setBanner } from './scene.js';
+import { h, button, icon, nice, MONTHS, CLOSE, LEFT, RIGHT } from './dom.js';
+import { HOLIDAYS } from './holidays.js';
+import { makeWall } from './wall.js';
+import { monthBoard, monthTabs, comingUp } from './month.js';
+
+const { records, put, newId } = store;
+
+const PAGES = [
+  ['calendar', 'Month', '<path d="M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4"/>'],
+  ['year', 'Year', '<path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01"/>'],
+  ['today', 'Today', '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'],
+  ['goals', 'Goals', '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>'],
+  ['fitness', 'Fitness', '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'],
+  ['books', 'Books', '<path d="M12 6C10 4 7 4 4 5v13c3-1 6-1 8 1 2-2 5-2 8-1V5c-3-1-6-1-8 1v13"/>'],
+];
+const PHASES = [['auto', 'Auto'], ['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
+
+const today = () => L.dayKey(new Date());
+const ui = {
+  day: null, // null follows the real today
+  gymDay: null,
+  gymMonth: null,
+  month: null,
+  picked: null,
+  editing: null,
+  sure: null,
+  fresh: null, // just ticked, so it can pop
+  from: { week: null, month: null }, // the week and month open on Goals, null follows today
+  book: null,
+  shown: null,
+};
+
+/* ---------- small DOM helpers ---------- */
+
+const clock = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+
+// A small mountain that fills from the bottom: the planner's one progress mark.
+function peak(pct) {
+  const width = 28;
+  const height = 22;
+  const p = pct / 100;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `-2 -12 ${width + 4} ${height + 14}`);
+  svg.setAttribute('width', width + 4);
+  svg.setAttribute('height', height + 14);
+  svg.setAttribute('class', `peak-mark${pct === 100 ? ' full' : ''}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const half = width / 2;
+  svg.innerHTML = `<path class="body" d="M0 ${height}L${half} 0 ${width} ${height}Z"/>`
+    + (p ? `<path class="fill" d="M0 ${height}H${width}L${width - half * p} ${height * (1 - p)}H${half * p}Z"/>` : '')
+    + (pct === 100 ? `<path class="pole" d="M${half} 0V-10"/><path class="fill" d="M${half} -10l8 3-8 3Z"/>` : '');
+  return svg;
+}
+
+const part = (title, extra, ...children) =>
+  h('section', { class: 'part' },
+    title && h('header', {}, h('h2', {}, title), extra && h('span', { class: 'muted' }, extra)),
+    ...children.flat());
+
+// A form with one text field. `id` lets focus return to it after a redraw.
+function adder(id, placeholder, label, submit, ...more) {
+  const input = h('input', { id, placeholder, maxlength: 200, autocomplete: 'off', 'aria-label': placeholder });
+  return h('form', {
+    class: 'row',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const title = input.value.trim();
+      if (!title) return;
+      input.value = '';
+      submit(title, e.target);
+      render(true);
+    },
+  }, input, ...more, h('button', { class: 'primary' }, label));
+}
+
+let pressed = false;
+addEventListener('pointerdown', () => (pressed = true), true);
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => (pressed = false));
+
+// Words that turn into a text field when tapped.
+function editable(key, value, save, cls = '', long = false) {
+  if (ui.editing !== key) {
+    return h('span', { class: `editable ${cls}` },
+      h('button', {
+        type: 'button', class: 'title', title: 'Tap to edit',
+        onclick: () => { ui.editing = key; render(true); document.getElementById('edit')?.focus(); },
+      }, value));
+  }
+  const input = h(long ? 'textarea' : 'input', { id: 'edit', value, maxlength: long ? 1000 : 200, 'aria-label': 'Edit' });
+  const done = (keep) => {
+    if (ui.editing !== key) return;
+    ui.editing = null;
+    const next = input.value.trim();
+    if (keep && next && next !== value) save(next);
+    // A click elsewhere ended the edit: redraw after it lands, or it hits a button that is gone.
+    if (pressed) addEventListener('pointerup', () => setTimeout(() => render(true)), { once: true });
+    else setTimeout(() => render(true));
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) done(true);
+    if (e.key === 'Escape') done(false);
+  });
+  input.addEventListener('blur', () => done(true));
+  return input;
+}
+
+const toast = h('div', { class: 'toast', role: 'status', hidden: true });
+let toastTimer;
+function tell(message, undo) {
+  clearTimeout(toastTimer);
+  toast.replaceChildren(h('span', {}, message),
+    button('Undo', () => { toast.hidden = true; undo(); render(true); }, 'link'));
+  toast.hidden = false;
+  toastTimer = setTimeout(() => (toast.hidden = true), 6000);
+}
+
+function remover(key, act, label = 'Remove') {
+  return button(icon(CLOSE), () => {
+    const before = records[key];
+    act();
+    render(true);
+    tell(`Removed ${before.title || before.text || 'the run'}`, () => put(before));
+  }, 'icon', label);
+}
+
+/* ---------- actions ---------- */
+
+const change = (id, patch) => put({ ...records[id], ...patch });
+
+function addTodo(title, date, priority = false) {
+  const id = newId('todo');
+  put({ id, type: 'todo', title, date, done: null, priority });
+  return id;
+}
+
+function addHabit(title, day) {
+  const now = today();
+  put({ id: newId('habit'), type: 'habit', title, from: day < now ? day : now, to: null });
+}
+
+function toggle(item, day) {
+  ui.fresh = item.done ? null : item.id;
+  if (item.kind === 'todo') change(item.id, { done: item.done ? null : day });
+  else put({ ...records[L.tickId(item.id, day)], id: L.tickId(item.id, day), type: 'tick', habit: item.id, date: day, on: !item.done });
+  render(true);
+}
+
+const rowClass = (id, done) => [done && 'done', ui.fresh === id && 'fresh'].filter(Boolean).join(' ');
+
+function itemRow(item, day) {
+  const future = day > today();
+  const box = h('input', { type: 'checkbox', disabled: future, 'aria-label': item.title, onchange: () => toggle(item, day) });
+  box.checked = item.done;
+  const carried = item.kind === 'todo' && !item.done && item.date < day;
+  return h('li', { class: rowClass(item.id, item.done) },
+    h('label', { class: 'tick' }, box),
+    editable(item.id, item.title, (title) => change(item.id, { title })),
+    carried && h('small', {}, `from ${nice(item.date, { day: 'numeric', month: 'short' })}`),
+    remover(item.id, () => change(item.id, item.kind === 'todo' ? { del: true } : { to: today() })));
+}
+
+// A day's diary: one box of free text that saves while you type.
+let flushNote = null;
+function dayNote(day) {
+  const id = `note:${day}`;
+  const stored = () => (records[id] && !records[id].del ? records[id].text : '');
+  let known = stored();
+  let timer;
+  const box = h('textarea', { id: 'day-note', class: 'note', rows: 4, value: known, placeholder: 'Type anything. It saves by itself.', 'aria-label': `What happened on ${nice(day, { day: 'numeric', month: 'long' })}` });
+  const save = () => {
+    clearTimeout(timer);
+    flushNote = null;
+    if (box.value === known) return;
+    // The other device may have written here since this box was drawn.
+    const text = L.joinNotes(known, stored(), box.value);
+    if (text !== box.value) box.value = text;
+    known = text;
+    put({ id, type: 'note', date: day, text, del: !text.trim() });
+  };
+  box.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(save, 800);
+    flushNote = save;
+  });
+  box.addEventListener('change', save);
+  return box;
+}
+addEventListener('pagehide', () => flushNote?.());
+
+const list = (items, day, empty) =>
+  items.length ? h('ul', { class: 'items' }, items.map((i) => itemRow(i, day))) : h('p', { class: 'muted' }, empty);
+
+const eventList = (events) =>
+  h('ul', { class: 'events' }, events.map((e) =>
+    h('li', {}, h('b', {}, e.allDay ? 'All day' : clock(e.start)), h('span', {}, e.title))));
+
+/* ---------- pages ---------- */
+
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning,';
+  return hour < 17 ? 'Good afternoon,' : 'Good evening,';
+}
+
+function phase() {
+  const choice = localStorage.getItem('p27-phase') || 'auto';
+  if (choice !== 'auto') return choice;
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 8) return 'dawn';
+  if (hour >= 8 && hour < 17) return 'day';
+  return hour >= 17 && hour < 20 ? 'dusk' : 'night';
+}
+
+const go = (day) => {
+  ui.day = day === today() ? null : day;
+  render(true);
+};
+
+function todayHero() {
+  const day = ui.day || today();
+  const now = today();
+  const chosen = localStorage.getItem('p27-phase') || 'auto';
+  return [
+    h('div', { class: 'intro' },
+      h('div', { class: 'dates' },
+        button(icon(LEFT), () => go(L.addDays(day, -1)), 'icon', 'Previous day'),
+        h('span', {}, nice(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
+        button(icon(RIGHT), () => go(L.addDays(day, 1)), 'icon', 'Next day'),
+        day !== now && button('Back to today', () => go(now), 'link')),
+      h('h1', {}, greeting(), h('br'), 'Ritik'),
+      h('p', {}, 'My word for 2027 is ',
+        editable('word', records.word?.value || 'Unwritten', (value) => put({ id: 'word', type: 'word', value }), 'word'))),
+    h('div', { class: 'phases', role: 'group', 'aria-label': 'Sky' },
+      PHASES.map(([id, label]) =>
+        button(label, () => { localStorage.setItem('p27-phase', id); render(true); }, chosen === id ? 'on' : ''))),
+    button(`Sky: ${PHASES.find((p) => p[0] === chosen)[1]}`, () => {
+      const next = PHASES[(PHASES.findIndex((p) => p[0] === chosen) + 1) % PHASES.length][0];
+      localStorage.setItem('p27-phase', next);
+      render(true);
+    }, 'sky-next'),
+  ];
+}
+
+function tally(day) {
+  const now = today();
+  const p = L.progress(records, day, now);
+  const pts = L.points(records);
+  const run = L.streak(records, now);
+  const left = p.total - p.done;
+  return h('header', { class: 'tally' },
+    h('div', {},
+      h('p', { class: 'climb' },
+        !p.total ? 'Add something to start climbing' : !left ? 'You are at the top' : `${left} more to the top`),
+      h('p', { class: 'muted' },
+        `${p.done} of ${p.total} done. ${run} day streak, ${pts} points, level ${L.level(pts)}.`),
+      day === now && run > 0 && L.toKeepStreak(p) > 0 &&
+        h('p', { class: 'nudge' }, `${L.toKeepStreak(p)} more today keeps your streak.`)),
+    h('div', { class: 'week', role: 'group', 'aria-label': 'Last seven days' },
+      Array.from({ length: 7 }, (_, i) => {
+        const key = L.addDays(day, i - 6);
+        const pct = key <= now ? L.progress(records, key, now).pct : 0;
+        const label = `${nice(key, { weekday: 'long', day: 'numeric', month: 'short' })}, ${pct}% done`;
+        return h('button', { type: 'button', class: key === day ? 'shown' : '', title: label, 'aria-label': label, onclick: () => go(key) },
+          peak(pct), h('span', {}, nice(key, { weekday: 'narrow' })));
+      })));
+}
+
+function todayPage() {
+  const day = ui.day || today();
+  const now = today();
+  const { todos, habits } = L.dayItems(records, day, now);
+  const priority = todos.find((t) => t.priority);
+  const others = todos.filter((t) => t !== priority);
+  const events = store.eventsOn(day);
+  const week = L.periodStart('week', day);
+  const doneCount = (items) => (items.length ? `${items.filter((i) => i.done).length} of ${items.length}` : null);
+
+  const when = h('select', { id: 'quick-when', 'aria-label': 'When' },
+    h('option', { value: 'shown' }, day === now ? 'Today' : 'This day'),
+    h('option', { value: 'next' }, day === now ? 'Tomorrow' : 'Day after'),
+    h('option', { value: 'pick' }, 'Pick a date'));
+  const date = h('input', { type: 'date', id: 'quick-date', value: day, hidden: true, 'aria-label': 'Date' });
+  when.addEventListener('change', () => {
+    date.hidden = when.value !== 'pick';
+    date.required = !date.hidden;
+  });
+
+  return [
+    tally(day),
+    h('div', { class: 'spread' },
+      h('div', {},
+        h('section', { class: 'priority' },
+          h('h2', {}, day === now ? 'The one thing today' : 'The one thing'),
+          priority
+            ? h('ul', { class: 'items' }, itemRow(priority, day))
+            : adder('priority', 'What matters most?', 'Set', (title) => addTodo(title, day, true))),
+        h('div', { class: 'columns' },
+          part('To-dos', doneCount(others),
+            list(others, day, 'Nothing else yet. Write it below.'),
+            adder('quick', 'Add a to-do', 'Add', (title) => {
+              const target = when.value === 'next' ? L.addDays(day, 1) : when.value === 'pick' ? date.value : day;
+              const id = addTodo(title, target);
+              if (target !== day) {
+                tell(`Added for ${nice(target, { weekday: 'short', day: 'numeric', month: 'short' })}`, () => change(id, { del: true }));
+              }
+            }, when, date)),
+          part('Habits', doneCount(habits),
+            list(habits, day, 'Pick one to start, or write your own.'),
+            habits.length === 0 && h('div', { class: 'starters' },
+              ['Walk 20 minutes', 'Read 10 pages', 'Drink more water', 'Sleep by 11'].map((title) =>
+                button(`+ ${title}`, () => { addHabit(title, day); render(true); }))),
+            adder('habit', 'New habit', 'Add', (title) => addHabit(title, day)))),
+        day <= now && h('section', { class: 'daily' }, gymAsk(day, true))),
+      h('div', {},
+        day <= now && part(day === now ? 'What happened today' : 'What happened that day', null, dayNote(day)),
+        part(week === L.periodStart('week', now) ? 'This week' : `Week of ${nice(week, { day: 'numeric', month: 'short' })}`, null,
+          aimsBrief('week', week, 'Set goals for this week')),
+        (events.length > 0 || L.plansOn(records, day).length > 0 || HOLIDAYS[day]) && part('On the calendar', HOLIDAYS[day]?.replaceAll('\u00AD', ''), wall.planList(day), eventList(events)))),
+  ];
+}
+
+const AREAS = [['personal', 'Personal'], ['work', 'Professional']];
+const areaName = (area) => AREAS.find((a) => a[0] === area)[1];
+
+function aimRow(item, ...more) {
+  const box = h('input', { type: 'checkbox', 'aria-label': item.title, onchange: () => {
+    ui.fresh = item.done ? null : item.id;
+    change(item.id, { done: item.done ? null : today() });
+    render(true);
+  } });
+  box.checked = !!item.done;
+  return h('li', { class: rowClass(item.id, item.done) },
+    h('label', { class: 'tick' }, box),
+    editable(item.id, item.title, (title) => change(item.id, { title })),
+    ...more);
+}
+
+function sideMover(id, area) {
+  const other = area === 'work' ? 'personal' : 'work';
+  return button(icon(area === 'work' ? LEFT : RIGHT), () => { change(id, { area: other }); render(true); }, 'icon', `Move to ${areaName(other)}`);
+}
+
+// The goals of a week or month as they show on other pages: tick them there, set them on Goals.
+function aimsBrief(span, from, empty) {
+  const items = L.aimsIn(records, span, from);
+  const open = () => { ui.from[span] = from; location.hash = 'goals'; };
+  return [
+    items.length > 0 && h('ul', { class: 'items' }, items.map((i) =>
+      aimRow(i, i.area === 'work' && h('small', {}, 'Professional')))),
+    button(items.length ? 'Open Goals' : empty, open, 'link plain'),
+  ];
+}
+
+// One line of the goals page: a week or a month, with its two sides.
+function periodRow(span) {
+  const now = L.periodStart(span, today());
+  const from = ui.from[span] || now;
+  const turn = (n) => { ui.from[span] = L.turnPeriod(span, from, n); render(true); };
+  const back = () => { ui.from[span] = null; render(true); };
+  const short = { day: 'numeric', month: 'short' };
+  const month = nice(from, from.startsWith('2027') ? { month: 'long' } : { month: 'long', year: 'numeric' });
+  const near = { [now]: `This ${span}`, [L.turnPeriod(span, now, -1)]: `Last ${span}`, [L.turnPeriod(span, now, 1)]: `Next ${span}` };
+  const name = near[from] || (span === 'week' ? `Week of ${nice(from, short)}` : month);
+  const items = L.aimsIn(records, span, from);
+  const left = from === now ? L.aimsIn(records, span, L.turnPeriod(span, now, -1)).filter((i) => !i.done).length : 0;
+  const bring = (item) => {
+    const before = records[item.id];
+    change(item.id, { from: now, date: L.aimDate(now) });
+    render(true);
+    tell(`Moved to this ${span}`, () => put(before));
+  };
+  return [
+    h('header', { class: 'when' },
+      h('h2', {}, name),
+      h('p', { class: 'muted' }, span === 'week' ? `${nice(from, short)} to ${nice(L.addDays(from, 6), short)}` : near[from] ? month : ''),
+      h('div', { class: 'turn' },
+        button(icon(LEFT), () => turn(-1), 'icon', `Earlier ${span}`),
+        button(icon(RIGHT), () => turn(1), 'icon', `Later ${span}`),
+        from !== now && button(`This ${span}`, back, 'link')),
+      left > 0 && button(`${left} left from last ${span}`, () => turn(-1), 'link plain')),
+    AREAS.map(([area, label]) => h('section', { 'aria-label': `${name}, ${label}` },
+      h('ul', { class: 'items' }, items.filter((i) => i.area === area).map((i) => i.goal
+        ? aimRow(i, h('small', { class: 'from' }, i.goal))
+        : aimRow(i,
+            from < now && !i.done && button(`Move to this ${span}`, () => bring(i), 'chip'),
+            sideMover(i.id, area),
+            remover(i.id, () => change(i.id, { del: true }))))),
+      adder(`aim-${span}-${area}`, `A goal for ${from === now ? 'this' : 'that'} ${span}`, 'Add', (title) =>
+        put({ id: newId('aim'), type: 'aim', span, area, title, from, date: L.aimDate(from), done: null })))),
+  ];
+}
+
+const KINDS = [['learn', 'Learn'], ['build', 'Build']];
+const kindOptions = () => KINDS.map(([id, label]) => h('option', { value: id }, label));
+
+function goalCard(goal) {
+  const area = L.areaOf(goal);
+  const steps = L.goalSteps(records, goal.id);
+  const month = h('select', { id: `month-${goal.id}`, 'aria-label': 'Month' },
+    h('option', { value: '' }, 'Any month'),
+    MONTHS.map((m, i) => h('option', { value: i + 1 }, m)));
+  const kind = h('select', { class: 'goal-kind', 'aria-label': 'Learn or build', onchange: () => { change(goal.id, { kind: kind.value }); render(true); } },
+    !goal.kind && h('option', { value: '' }, 'Learn or build?'), kindOptions());
+  kind.value = goal.kind || '';
+  return h('div', { class: 'part goal' },
+    h('header', {},
+      peak(steps.length ? Math.round((steps.filter((s) => s.done).length / steps.length) * 100) : 0),
+      h('h3', {}, editable(goal.id, goal.title, (title) => change(goal.id, { title }))),
+      area === 'work' && kind,
+      steps.length > 0 && h('span', { class: 'muted' }, `${steps.filter((s) => s.done).length} of ${steps.length}`),
+      sideMover(goal.id, area),
+      remover(goal.id, () => change(goal.id, { del: true }), 'Remove goal')),
+    h('ul', { class: 'items' }, steps.map((s) => aimRow(s,
+      s.month && h('small', {}, MONTHS[s.month - 1]),
+      remover(s.id, () => change(s.id, { del: true }))))),
+    adder(`step-${goal.id}`, 'Next small step', 'Add step', (title) =>
+      put({ id: newId('step'), type: 'step', goal: goal.id, title, month: Number(month.value) || null, done: null }), month));
+}
+
+function yearRow() {
+  const goals = L.live(records, 'goal').sort((a, b) => a.at - b.at);
+  const kind = h('select', { id: 'goal-kind', 'aria-label': 'Learn or build' }, kindOptions());
+  return [
+    h('header', { class: 'when' }, h('h2', {}, 'This year'), h('p', { class: 'muted' }, '2027')),
+    AREAS.map(([area, label]) => h('section', { 'aria-label': `This year, ${label}` },
+      goals.filter((g) => L.areaOf(g) === area).map(goalCard),
+      adder(`goal-${area}`, area === 'work' ? 'What will you learn or build?' : 'What do you want from 2027?', 'Add goal', (title) =>
+        put({ id: newId('goal'), type: 'goal', area, title, ...(area === 'work' && { kind: kind.value }) }), area === 'work' && kind))),
+  ];
+}
+
+function goalsPage() {
+  return [h('div', { class: 'ledger' },
+    h('span'), AREAS.map(([, label]) => h('p', { class: 'side' }, label)),
+    [periodRow('week'), periodRow('month'), yearRow()].flat(2))];
+}
+
+const RUNS = [['run', 'Run'], ['5k', '5K race', 5], ['10k', '10K race', 10], ['half', 'Half marathon', 21.1], ['full', 'Marathon', 42.2]];
+const km = (n) => `${Number(n.toFixed(1))} km`;
+const ran = (r) => `${km(r.km)}${r.minutes ? ` in ${L.duration(r.minutes)}, ${L.pace(r)} per km` : ''}`;
+
+function runForm(day) {
+  const field = (id, label, attrs) => h('input', { id, type: 'number', placeholder: label, 'aria-label': label, autocomplete: 'off', ...attrs });
+  const kind = h('select', { id: 'run-kind', 'aria-label': 'Run or race' }, RUNS.map(([id, label]) => h('option', { value: id }, label)));
+  const distance = field('run-km', 'Km', { min: 0.1, max: 500, step: 'any', required: true });
+  const minutes = field('run-minutes', 'Minutes', { min: 1, max: 6000 });
+  // A race has a known distance.
+  kind.addEventListener('change', () => {
+    const known = RUNS.find(([id]) => id === kind.value)[2];
+    if (known) distance.value = known;
+  });
+  return h('form', {
+    class: 'row run',
+    onsubmit: (e) => {
+      e.preventDefault();
+      put({ id: newId('run'), type: 'run', date: day, kind: kind.value, km: Number(distance.value), minutes: Number(minutes.value) || null });
+      distance.value = minutes.value = '';
+      render(true);
+    },
+  }, kind, distance, minutes, h('button', { class: 'primary' }, 'Add'));
+}
+
+// Yes, no, or not answered. Pressing the chosen one again clears it.
+function gymAsk(day, onToday = false) {
+  const id = `gym:${day}`;
+  const went = L.gymDays(records).has(day) ? true : records[id]?.went ?? null;
+  const answer = (value) => {
+    put({ ...records[id], id, type: 'gym', date: day, went: went === value && records[id] ? null : value });
+    render(true);
+  };
+  const choice = (label, value) => h('button', {
+    type: 'button', class: value ? 'yes' : 'no', 'aria-pressed': String(went === value),
+    onclick: () => answer(value),
+  }, label);
+  const when = day === today() ? 'today' : `on ${nice(day, { day: 'numeric', month: 'short' })}`;
+  return h('div', { class: 'ask' },
+    h('p', {}, `Did you go to the gym ${when}?`),
+    h('div', { role: 'group', 'aria-label': `Gym ${when}` }, choice('Yes', true), choice('No', false)),
+    onToday && h('a', {
+      href: '#fitness', class: 'muted',
+      onclick: () => { ui.gymDay = day === today() ? null : day; ui.gymMonth = null; },
+    }, 'Log a run'));
+}
+
+function gymCalendar(day) {
+  const now = today();
+  const month = ui.gymMonth || day.slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const went = L.gymDays(records);
+  const count = [...went].filter((d) => d.startsWith(month)).length;
+  const move = (n) => {
+    ui.gymMonth = L.dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7);
+    render(true);
+  };
+  return h('section', { class: 'part' },
+    h('header', { class: 'months' },
+      h('h2', {}, `${MONTHS[m - 1]} ${y}`),
+      h('span', { class: 'muted' }, `${count} ${count === 1 ? 'day' : 'days'}`),
+      button(icon(LEFT), () => move(-1), 'icon', 'Previous month'),
+      button(icon(RIGHT), () => move(1), 'icon', 'Next month')),
+    h('div', { class: 'gym-month' },
+      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('b', {}, d)),
+      monthCells(y, m - 1).map((key) => {
+        if (!key) return h('span');
+        const state = went.has(key) ? 'went' : records[`gym:${key}`]?.went === false ? 'missed' : '';
+        const words = state === 'went' ? 'went' : state === 'missed' ? 'did not go' : 'no answer';
+        return h('button', {
+          type: 'button',
+          class: [state, key === now && 'now', key === day && 'picked'].filter(Boolean).join(' '),
+          disabled: key > now,
+          'aria-label': `${nice(key, { day: 'numeric', month: 'long' })}, ${words}`,
+          onclick: () => { ui.gymDay = key === now ? null : key; render(true); },
+        }, Number(key.slice(8)));
+      })));
+}
+
+function fitnessPage() {
+  const now = today();
+  const day = ui.gymDay && ui.gymDay < now ? ui.gymDay : now;
+  const runs = L.runs(records);
+  const total = (start) => km(runs.filter((r) => r.date.startsWith(start)).reduce((sum, r) => sum + r.km, 0));
+  return [
+    h('div', { class: 'spread' },
+      h('div', {},
+        h('section', { class: 'part' }, gymAsk(day)),
+        gymCalendar(day)),
+      h('div', {},
+        part('Running', day === now ? null : `for ${nice(day, { day: 'numeric', month: 'long' })}`, runForm(day)),
+        part('Your runs', null,
+          runs.length
+            ? [h('p', { class: 'muted' }, `${total(now.slice(0, 7))} this month, ${total('2027')} in 2027. Longest ${km(Math.max(...runs.map((r) => r.km)))}.`),
+              h('ul', { class: 'items' }, runs.map((r) =>
+                h('li', {},
+                  h('span', { class: 'exercise' }, h('strong', {}, RUNS.find(([id]) => id === r.kind)[1]), h('small', {}, ran(r))),
+                  h('small', {}, nice(r.date, { day: 'numeric', month: 'short' })),
+                  remover(r.id, () => change(r.id, { del: true }), 'Remove run'))))]
+            : h('p', { class: 'muted' }, 'Add your first run above. Races like a half marathon go here too.')))),
+  ];
+}
+
+// The same title always gets the same colour and height.
+const hash = (text) => [...text].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7);
+
+const openBook = (id) => { ui.book = id; render(true); };
+
+const count = (n) => `${n} ${n === 1 ? 'learning' : 'learnings'}`;
+
+function lessonRow(l) {
+  return h('li', {},
+    editable(l.id, l.text, (text) => change(l.id, { text }), '', true),
+    remover(l.id, () => change(l.id, { del: true })));
+}
+
+function bookDetail(book) {
+  const lessons = L.lessonsOf(records, book.id);
+  const text = h('textarea', { id: 'lesson', rows: 2, maxlength: 1000, placeholder: 'What did this book teach you?', 'aria-label': 'What did this book teach you?' });
+  const form = h('form', {
+    class: 'row',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const value = text.value.trim();
+      if (!value) return;
+      text.value = '';
+      put({ id: newId('lesson'), type: 'lesson', book: book.id, text: value, date: today() });
+      render(true);
+    },
+  }, text, h('button', { class: 'primary' }, 'Add'));
+  text.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+  });
+  return [
+    button('All learnings', () => openBook(null), 'link plain'),
+    h('header', {},
+      h('h2', {}, editable(book.id, book.title, (title) => change(book.id, { title }))),
+      remover(book.id, () => { change(book.id, { del: true }); ui.book = null; }, 'Remove book')),
+    h('p', { class: 'muted' },
+      book.done ? `Finished ${nice(book.done, { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Still reading',
+      button(book.done ? 'Not finished' : 'Mark as finished', () => finishBook(book), 'link')),
+    h('h3', {}, 'What I learned'),
+    lessons.length > 0 && h('ul', { class: 'items lessons' }, lessons.map(lessonRow)),
+    form,
+  ];
+}
+
+function allLessons(books) {
+  const groups = books
+    .map((book) => [book, L.lessonsOf(records, book.id)])
+    .filter(([, lessons]) => lessons.length);
+  return [
+    h('header', {}, h('h2', {}, 'All learnings')),
+    groups.length
+      ? groups.map(([book, lessons]) => h('section', {},
+          h('h3', {}, button(book.title, () => openBook(book.id), 'name', `Open ${book.title}`)),
+          h('ul', { class: 'items lessons' }, lessons.map(lessonRow))))
+      : h('p', { class: 'muted' }, 'Open a book and write down what it taught you. It all collects here.'),
+  ];
+}
+
+function finishBook(b) {
+  ui.fresh = b.done ? null : b.id;
+  ui.book = b.id;
+  change(b.id, { done: b.done ? null : today() });
+  render(true);
+}
+
+function booksPage() {
+  const books = L.live(records, 'book').sort((a, b) => a.at - b.at);
+  const unread = books.filter((b) => !b.done);
+  const read = books.filter((b) => b.done).sort((a, b) => a.done.localeCompare(b.done) || a.at - b.at);
+  const picked = books.find((b) => b.id === ui.book);
+  const toggleBook = (b) => openBook(b === picked ? null : b.id);
+  const row = (b) => {
+    const n = L.lessonsOf(records, b.id).length;
+    return h('li', { class: b === picked ? 'open' : '' },
+      h('label', { class: 'tick' }, h('input', { type: 'checkbox', 'aria-label': `Finished ${b.title}`, onchange: () => finishBook(b) })),
+      h('button', { type: 'button', class: 'name', 'aria-pressed': String(b === picked), onclick: () => toggleBook(b) }, b.title),
+      n > 0 && h('small', {}, count(n)));
+  };
+  const thisYear = read.filter((b) => b.done.startsWith('2027')).length;
+  return [h('div', { class: 'spread library' },
+    h('div', {},
+      part('Reading and to read', null,
+        unread.length ? h('ul', { class: 'items' }, unread.map(row)) : h('p', { class: 'muted' }, 'Name a book you want to read.'),
+        adder('book', 'Book name', 'Add', (title) => put({ id: newId('book'), type: 'book', title, done: null }))),
+      part('Your shelf', `${thisYear} finished in 2027`,
+        h('div', { class: 'shelf' },
+          read.map((b) => h('button', {
+            type: 'button',
+            class: `spine c${hash(b.title) % 5}${ui.fresh === b.id ? ' fresh' : ''}`,
+            style: `height: ${Math.min(232, Math.max(128, 64 + b.title.length * 8)) + (hash(b.title) % 4) * 6}px`,
+            'aria-pressed': String(b === picked),
+            onclick: () => toggleBook(b),
+          }, h('span', {}, b.title)))),
+        !read.length && h('p', { class: 'muted' }, 'Finished books stand here.'))),
+    h('article', { class: 'learned' }, (picked ? bookDetail(picked) : allLessons(books)).flat()))];
+}
+
+// Monday-first cells for a month, padded with nulls.
+function monthCells(year, month) {
+  const lead = (new Date(year, month, 1).getDay() + 6) % 7;
+  const days = new Date(year, month + 1, 0).getDate();
+  return [
+    ...Array(lead).fill(null),
+    ...Array.from({ length: days }, (_, i) => L.dayKey(new Date(year, month, i + 1))),
+  ];
+}
+
+// Shows a day on the month page, turning to its month when needed.
+function pick(day) {
+  ui.picked = day === today() ? null : day;
+  ui.month = day.slice(0, 7) === today().slice(0, 7) ? null : day.slice(0, 7);
+  render(true);
+  document.querySelector('.month .day.picked')?.focus({ preventScroll: true });
+}
+
+const pickMonth = (month) => pick(month === today().slice(0, 7) ? today() : `${month}-01`);
+
+function calendarPage() {
+  const now = today();
+  const month = ui.month || now.slice(0, 7);
+  const picked = ui.picked || now;
+  const all = L.dayItems(records, picked, now).all.filter((i) => i.kind === 'todo' || i.kind === 'habit');
+  const active = [L.gymDays(records).has(picked) && 'Went to the gym', ...L.runs(records).filter((r) => r.date === picked).map((r) => `Ran ${ran(r)}`)].filter(Boolean);
+  const events = store.eventsOn(picked);
+  const plans = wall.planList(picked);
+  return [h('div', { class: 'board' },
+    monthTabs({ records, year: month.slice(0, 4), month, now, open: pickMonth }),
+    monthBoard({ records, wall, eventsOn: store.eventsOn, month, picked, now, days: L.history(records, now), pick }),
+    h('aside', { class: 'about', 'aria-label': 'The chosen day' },
+      h('section', {},
+        h('h2', {}, nice(picked, { weekday: 'long', day: 'numeric', month: 'long' })),
+        HOLIDAYS[picked] && h('p', { class: 'holiday' }, HOLIDAYS[picked].replaceAll('\u00AD', '')),
+        plans,
+        h('div', { class: 'row' },
+          button('Plan something', () => wall.open({ from: picked }), 'primary'),
+          picked !== now && button('Back to today', () => pick(now), 'link'))),
+      events.length > 0 && h('section', {}, h('h3', {}, 'Meetings'), eventList(events)),
+      h('section', {},
+        h('h3', {}, 'To do'),
+        list(all, picked, picked < now ? 'Nothing was written down.' : 'Nothing yet.'),
+        adder('cal-add', 'Add a to-do', 'Add', (title) => addTodo(title, picked)),
+        active.length > 0 && h('p', { class: 'muted active' }, `${active.join('. ')}.`)),
+      picked <= now && h('section', {}, h('h3', {}, 'What happened'), dayNote(picked)),
+      h('section', {},
+        h('h3', {}, `Goals for ${MONTHS[Number(month.slice(5)) - 1]}`),
+        aimsBrief('month', `${month}-01`, 'Set goals for this month')),
+      comingUp({ records, now, open: pick })))];
+}
+
+const wall = makeWall({
+  records, put, newId, tell, render,
+  openDay: (day) => { location.hash = 'today'; go(day); },
+  openMonth: (month) => { pickMonth(month); location.hash = 'calendar'; },
+});
+
+function calendarHero() {
+  const now = today();
+  const month = ui.month || now.slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const turn = (n) => pickMonth(L.dayKey(new Date(y, m - 1 + n, 1)).slice(0, 7));
+  return wideHero(MONTHS[m - 1], h('div', { class: 'turn' },
+    button(icon(LEFT), () => turn(-1), 'icon', 'Previous month'),
+    button(icon(RIGHT), () => turn(1), 'icon', 'Next month')));
+}
+
+function wideHero(title, more) {
+  return h('div', { class: 'intro' },
+    h('h1', {}, title),
+    more,
+    h('p', {}, 'My word is', editable('word', records.word?.value || 'Unwritten', (value) => put({ id: 'word', type: 'word', value }), 'word')));
+}
+
+function yearPage() {
+  return [
+    wall.page(today(), L.history(records, today())),
+    part('Your data', null,
+      h('div', { class: 'row' },
+        button('Download backup', store.backup, 'primary'),
+        store.connected()
+          ? button(ui.sure === 'lock' ? `Sure? ${store.unsynced()} changes are not on GitHub yet` : 'Lock this device', () => {
+              if (store.unsynced() && ui.sure !== 'lock') { ui.sure = 'lock'; render(true); } else store.lock();
+            })
+          : button('Connect GitHub', lockScreen))),
+  ];
+}
+
+/* ---------- shell ---------- */
+
+const root = document.getElementById('app');
+const scene = makeScene();
+const banner = makeBanner();
+const heroText = h('div', { class: 'hero-text' });
+const IST = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+const istTime = h('span');
+const hero = h('div', { class: 'hero' }, scene, banner, heroText, h('div', { class: 'ist' }, istTime, h('small', {}, 'IST')));
+const tickClock = () => (istTime.textContent = IST.format(new Date()));
+tickClock();
+setInterval(tickClock, 1000);
+const content = h('div', { class: 'content' });
+const saved = h('small', { class: 'saved', role: 'status' });
+const countdown = h('p', { class: 'countdown' });
+const nav = h('nav', { class: 'glass' },
+  h('div', { class: 'logo' }, '2027'),
+  PAGES.map(([id, label, paths]) => h('a', { href: `#${id}`, title: label }, icon(paths), h('span', {}, label))),
+  countdown,
+  saved);
+
+function yearDay() {
+  const n = Math.round((L.parseDay(today()) - new Date(2027, 0, 1)) / 86400000) + 1;
+  if (n > 365) return '2027 is complete';
+  if (n > 0) return `Day ${n} of 365`;
+  return n === 0 ? '2027 starts tomorrow' : `${1 - n} days to 2027`;
+}
+
+function showStatus() {
+  saved.textContent = store.status;
+  saved.toggleAttribute('data-quiet', store.status === 'Saved');
+}
+
+const WIDE = ['calendar', 'year', 'goals', 'fitness', 'books'];
+
+const page = () => {
+  const id = location.hash.slice(1);
+  return PAGES.some((p) => p[0] === id) ? id : 'calendar';
+};
+
+function lockScreen() {
+  const input = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'GitHub key', placeholder: 'GitHub key' });
+  const error = h('p', { class: 'error', role: 'alert' });
+  const sky = makeScene();
+  root.replaceChildren(h('main', { class: 'lock' },
+    h('div', { class: 'hero' }, sky),
+    h('div', { class: 'content' }, h('form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (!input.value) return;
+        error.textContent = await store.unlock(input.value);
+        if (store.connected()) start();
+      },
+    }, h('div', { class: 'logo' }, '2027'), input, h('button', { class: 'primary' }, 'Open'), error))));
+  climb(sky, 0);
+}
+
+// A redraw that nobody asked for must not wipe what is being typed.
+function render(asked = false) {
+  if (store.locked()) return;
+  const active = document.activeElement;
+  const typing = active && content.contains(active) && active.matches('input:not([type=checkbox]), textarea, select');
+  if (!asked && (ui.editing || (typing && (active.value || flushNote)))) return;
+  flushNote?.();
+  const focused = active?.id;
+  const current = page();
+
+  document.body.dataset.phase = phase();
+  document.body.dataset.page = current;
+  document.body.classList.toggle('wide', WIDE.includes(current));
+  showStatus();
+  countdown.textContent = yearDay();
+  for (const a of nav.querySelectorAll('a')) {
+    if (a.hash === `#${current}`) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+
+  const scenic = current === 'today';
+  hero.classList.toggle('slim', !scenic);
+  scene.toggleAttribute('hidden', !scenic);
+  banner.toggleAttribute('hidden', scenic);
+  const now = today();
+  setBanner(banner, current, now < '2027' ? 0 : now > '2028' ? 12 : Number(now.slice(5, 7)));
+  const name = PAGES.find((p) => p[0] === current)[1];
+  heroText.replaceChildren(...[current === 'today' ? todayHero() : current === 'calendar' ? calendarHero() : wideHero(name)].flat());
+
+  const views = { today: todayPage, goals: goalsPage, fitness: fitnessPage, books: booksPage, calendar: calendarPage, year: yearPage };
+  // Nobody asked for this redraw, so choices made but not yet submitted stay.
+  const chosen = asked ? [] : [...content.querySelectorAll('select[id], input[id]:not([type=checkbox]), textarea[id]:not(.note)')].map((el) => [el.id, el.value]);
+  content.replaceChildren(...[views[current]()].flat(2).filter(Boolean));
+  for (const [id, value] of chosen) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.value = value;
+    el.dispatchEvent(new Event('change'));
+  }
+
+  if (current === 'year') wall.fit();
+  if (scenic) climb(scene, L.progress(records, ui.day || today(), today()).pct);
+  ui.fresh = null;
+  if (ui.shown !== current) {
+    ui.shown = current;
+    content.classList.add('enter');
+    setTimeout(() => content.classList.remove('enter'), 900);
+  }
+  if (focused && focused !== 'edit') document.getElementById(focused)?.focus({ preventScroll: true });
+}
+
+function start() {
+  root.replaceChildren(nav, h('main', {}, hero, content), toast, wall.dialog);
+  render(true);
+}
+
+store.onChange((what) => {
+  if (what === 'locked') lockScreen();
+  else if (what === 'status') showStatus();
+  else render();
+});
+
+addEventListener('hashchange', () => { ui.editing = ui.sure = ui.book = null; if (page() !== 'goals') ui.from = { week: null, month: null }; scrollTo(0, 0); render(true); store.sync(); });
+
+let lastSeen = today();
+setInterval(() => {
+  if (document.hidden) return;
+  store.sync();
+  if (today() !== lastSeen || document.body.dataset.phase !== phase()) {
+    lastSeen = today();
+    render();
+  }
+}, 30000);
+
+document.addEventListener('visibilitychange', () => {
+  store.sync();
+  if (!document.hidden) render();
+});
+addEventListener('online', () => store.sync());
+
+if (store.locked()) {
+  document.body.dataset.phase = phase();
+  lockScreen();
+} else {
+  start();
+  store.sync();
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
