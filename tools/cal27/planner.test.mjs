@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../../cal27/logic.js';
+import * as V from '../../cal27/vault.js';
 import { expand } from '../../worker/planner/src/ics.js';
 
 const todo = (id, date, done = null) => ({ id, type: 'todo', title: id, date, done, u: 1 });
@@ -214,4 +215,23 @@ test('a note written on two devices keeps the words of both', () => {
   assert.equal(L.joinNotes('Woke up.', 'Woke up. Ran.', 'Woke up.'), 'Woke up. Ran.');
   assert.equal(L.joinNotes('Woke up.', 'Woke up. Ran late.', 'Woke up. Met Priya.'), 'Woke up. Ran late.\nMet Priya.');
   assert.equal(L.joinNotes('Woke up.', 'Slept.', 'Ran.'), 'Slept.\nRan.');
+});
+
+test('only the right passcode opens what was scrambled', async () => {
+  const salt = V.newSalt();
+  const key = await V.lockKey('chai at the blue gate', salt);
+  const text = JSON.stringify({ key: 'secret', note: 'नमस्ते 🏔️', long: 'x'.repeat(200000) });
+  const box = await V.seal(key, text);
+  assert.ok(!JSON.stringify(box).includes('secret'));
+  assert.equal(await V.unseal(await V.lockKey('chai at the blue gate', salt), box), text);
+  await assert.rejects(async () => V.unseal(await V.lockKey('chai at the blue gatE', salt), box));
+  await assert.rejects(async () => V.unseal(await V.lockKey('chai at the blue gate', V.newSalt()), box));
+  assert.notEqual((await V.seal(key, text)).data, box.data);
+});
+
+test('easy passcodes are refused', () => {
+  for (const weak of ['short', 'aaaaaaaaaaaaaaaa', '123456789012', 'passwordpassword', 'qwertyuiop123', 'ritik2027ritik', '            ', 'abcabcabcabcabc']) {
+    assert.ok(V.weakness(weak), weak);
+  }
+  for (const good of ['chai at the blue gate', 'Kettle-Mango-77-river', 'सुबह की चाय और बारिश']) assert.equal(V.weakness(good), '', good);
 });

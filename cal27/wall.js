@@ -1,6 +1,6 @@
 // The year on one wall: a row for each month, a box for each day, and plans laid across them.
 import * as L from './logic.js';
-import { h, button, icon, nice, MONTHS, CLOSE } from './dom.js';
+import { h, button, icon, doodle, nice, MONTHS, CLOSE } from './dom.js';
 import { HOLIDAYS } from './holidays.js';
 
 // `goal` is how many a good year has: one hard thing, and an adventure every other month.
@@ -10,8 +10,10 @@ export const KINDS = [
   ['trip', 'Trip'],
   ['work', 'Work'],
   ['people', 'People'],
-  ['birthday', 'Birthday'],
+  ['national', 'National holiday'],
 ];
+// Birthdays had a kind of their own before; they count as people now.
+const kindOf = (plan) => (plan.kind === 'birthday' ? 'people' : plan.kind);
 const YEAR = 2027;
 const long = { weekday: 'long', day: 'numeric', month: 'long' };
 const short = { day: 'numeric', month: 'short' };
@@ -67,11 +69,11 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
     const edge = (id, label, value) => h('label', {}, label, h('input', { type: 'date', id, value, min: `${YEAR}-01-01`, max: `${YEAR}-12-31`, required: true }));
     const first = edge('plan-from', 'From', from);
     const last = edge('plan-to', 'Until', to);
-    const chosen = plan?.kind || (from === to ? 'people' : 'trip');
+    const chosen = plan ? kindOf(plan) : from === to ? 'people' : 'trip';
     const kinds = h('fieldset', { class: 'kinds' }, h('legend', {}, 'What kind?'), KINDS.map(([id, label]) => {
       const radio = h('input', { type: 'radio', name: 'kind', value: id });
       radio.checked = id === chosen;
-      return h('label', { class: `kind ${id}` }, radio, label);
+      return h('label', { class: `kind ${id}` }, radio, h('span', {}, label), doodle(id));
     }));
 
     const close = (day) => {
@@ -81,8 +83,7 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
     };
     const picked = () => {
       const [a, b] = [first, last].map((l) => l.querySelector('input').value).sort();
-      const kind = kinds.querySelector(':checked').value;
-      return { kind, from: a, to: kind === 'birthday' ? a : b };
+      return { kind: kinds.querySelector(':checked').value, from: a, to: b };
     };
     const form = h('form', {
       oninput: () => { sel = picked(); paint(); },
@@ -169,7 +170,7 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
     const words = [nice(key, long), holiday?.replaceAll('\u00AD', ''), ...here.map((x) => x.title), pct > 0 && `${pct}% done`].filter(Boolean).join(', ');
     return h('button', {
       type: 'button', 'data-day': key, title: words, 'aria-label': words, style: `grid-column:${Number(key.slice(8)) + 1}`,
-      class: ['day', holiday && 'holy', (weekday === 0 || weekday === 6) && 'weekend', key === now && 'now', key < now && 'past', here.length > 0 && 'busy'].filter(Boolean).join(' '),
+      class: ['day', holiday && (!only || only === 'national') && 'holy', (weekday === 0 || weekday === 6) && 'weekend', key === now && 'now', key < now && 'past', here.length > 0 && 'busy'].filter(Boolean).join(' '),
       tabindex: key === (now.startsWith(String(YEAR)) ? now : `${YEAR}-01-01`) ? 0 : -1,
     },
       h('b', {}, Number(key.slice(8))), h('span', {}, nice(key, { weekday: 'short' }).slice(0, 2)));
@@ -181,7 +182,8 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
     return days.map((d) => {
       const stops = [d + 3, count + 1, ...days.filter((x) => x > d), ...blocks.map((b) => b.start).filter((x) => x > d)];
       const under = blocks.some((b) => b.start <= d && d <= b.end);
-      return h('em', { class: under ? 'line' : '', style: `grid-column:${d}/${Math.min(...stops)}` }, HOLIDAYS[`${month}-${L.pad(d)}`]);
+      const end = Math.min(...stops);
+      return h('em', { class: `${under ? 'line' : ''}${under || end === d + 1 ? ' tight' : ''}`, style: `grid-column:${d}/${end}` }, HOLIDAYS[`${month}-${L.pad(d)}`]);
     });
   }
 
@@ -213,7 +215,7 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
         const low = Object.keys(HOLIDAYS).some((d) => d.startsWith(month) && start <= Number(d.slice(8)) && Number(d.slice(8)) <= end);
         return h('button', {
           type: 'button', title: `${plan.title}, ${span(plan)}`,
-          class: `block ${plan.kind}${low ? ' low' : ''}${lanes > 1 ? ' shared' : ''}${only && only !== plan.kind ? ' dim' : ''}${plan.id === fresh ? ' fresh' : ''}`,
+          class: `block ${plan.kind}${low ? ' low' : ''}${lanes > 1 ? ' shared' : ''}${only && only !== kindOf(plan) ? ' dim' : ''}${plan.id === fresh ? ' fresh' : ''}`,
           style: `grid-column:${start}/${end + 1};--lane:${lane};--lanes:${lanes}`,
           onclick: () => open({ plan }),
         }, h('span', {}, plan.title));
@@ -225,12 +227,12 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
     return h('section', { class: 'wall-part' },
       h('header', { class: 'legend' },
         KINDS.map(([id, label, goal]) => {
-          const n = plans.filter((p) => p.kind === id).length;
+          const n = plans.filter((p) => kindOf(p) === id).length + (id === 'national' ? Object.keys(HOLIDAYS).length : 0);
           return h('button', {
             type: 'button', class: `kind ${id}`, 'aria-pressed': String(only === id), disabled: !n && only !== id,
             title: only === id ? 'Show everything' : `Show only: ${label}`,
             onclick: () => { only = only === id ? null : id; render(true); },
-          }, label, h('small', {}, goal ? `${n} of ${goal}` : n || ''));
+          }, doodle(id), h('span', {}, label), h('small', {}, goal ? `${n} of ${goal}` : n || ''));
         }),
         h('p', { class: 'muted' }, (plans.length > 2 && next(now)) || 'Click a day, or drag across days, to plan something.')),
       h('div', {
@@ -257,7 +259,7 @@ export function makeWall({ records, put, newId, tell, render, openDay, openMonth
 
   // The next thing to look forward to.
   function next(now) {
-    const plan = L.live(records, 'plan').filter((p) => p.from > now && p.kind !== 'birthday').sort((a, b) => a.from.localeCompare(b.from))[0];
+    const plan = L.live(records, 'plan').filter((p) => p.from > now).sort((a, b) => a.from.localeCompare(b.from))[0];
     if (!plan) return null;
     const left = Math.round((L.parseDay(plan.from) - L.parseDay(now)) / 86400000);
     return `${plan.title} ${left === 1 ? 'is tomorrow' : `in ${left} days`}`;

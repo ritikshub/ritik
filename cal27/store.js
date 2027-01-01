@@ -1,10 +1,13 @@
 // Saved on the device first, then in a private GitHub repo (see config.js).
+// With a passcode set, all of it, the GitHub key included, is scrambled on the device (see vault.js).
 import { REPO, FOLDER, LOCAL } from './config.js';
 import { merge, dayKey, fileOf, toFile, fromFile, joinNotes } from './logic.js';
+import { ROUNDS, newSalt, lockKey, seal, unseal } from './vault.js';
 
 const KEY = 'p27';
 const GITHUB_KEY = 'p27-key';
 const EVENTS = 'p27-events';
+const VAULT = 'p27-vault';
 
 const read = (key, fallback) => {
   try {
@@ -14,29 +17,111 @@ const read = (key, fallback) => {
   }
 };
 
-const saved = read(KEY, {});
-export const records = saved.records || {};
-const dirty = new Set(saved.dirty || []);
-const bases = saved.bases || {}; // each unsaved day note as GitHub last had it, so two devices' words can be joined
-let head = saved.head || null; // the commit on GitHub that `records` already includes
-let files = saved.files || {}; // the version of each file in that commit
-let key = localStorage.getItem(GITHUB_KEY) || '';
+export const records = {};
+const dirty = new Set();
+const bases = {}; // each unsaved day note as GitHub last had it, so two devices' words can be joined
+let head = null; // the commit on GitHub that `records` already includes
+let files = {}; // the version of each file in that commit
+let key = '';
+export let events = [];
+let eventsSha = null;
 
-const savedEvents = read(EVENTS, {});
-export let events = savedEvents.events || [];
-let eventsSha = savedEvents.sha || null;
+let vault = read(VAULT, null); // the scrambled copy: salt, rounds, iv, data, and how many changes wait for GitHub
+let passkey = null; // made from the passcode, kept only while the planner is open
 
 const HERE = 'Saved on this device';
-export let status = key ? 'Saved' : HERE;
+export let status = HERE;
+
+function fill(saved) {
+  Object.assign(records, saved.records);
+  for (const id of saved.dirty || []) dirty.add(id);
+  Object.assign(bases, saved.bases);
+  head = saved.head || null;
+  files = saved.files || {};
+  key = saved.key || '';
+  events = saved.events || [];
+  eventsSha = saved.eventsSha || null;
+  status = key ? 'Saved' : HERE;
+}
+
+// Without a passcode the device keeps everything as it is.
+if (!vault) {
+  const { sha: plainSha, events: plainEvents } = read(EVENTS, {});
+  fill({ ...read(KEY, {}), key: localStorage.getItem(GITHUB_KEY), events: plainEvents, eventsSha: plainSha });
+}
 
 let listener = () => {};
 export const onChange = (fn) => (listener = fn);
 
 export const connected = () => !!key;
-export const locked = () => !LOCAL && !key;
+export const hasPasscode = () => !!vault;
+// What has to be typed before the planner opens: the passcode, the GitHub key, or a first passcode.
+export const needs = () => {
+  if (vault && !passkey) return 'passcode';
+  if (!LOCAL && !key) return 'key';
+  return key && !vault ? 'new' : '';
+};
+export const locked = () => !!needs();
 
-const persist = () =>
-  localStorage.setItem(KEY, JSON.stringify({ records, dirty: [...dirty], bases, head, files }));
+const everything = () => ({ records, dirty: [...dirty], bases, head, files });
+
+let writing = null;
+let again = false;
+function persist() {
+  if (!vault) {
+    if (!key) localStorage.setItem(KEY, JSON.stringify(everything()));
+    return Promise.resolve();
+  }
+  again = true;
+  writing ??= write().finally(() => (writing = null));
+  return writing;
+}
+
+// One write at a time; changes made meanwhile go into the next one.
+async function write() {
+  while (again) {
+    again = false;
+    const waiting = unsynced();
+    const box = await seal(passkey, JSON.stringify({ ...everything(), key, events, eventsSha }));
+    vault = { salt: vault.salt, rounds: vault.rounds, waiting, ...box };
+    localStorage.setItem(VAULT, JSON.stringify(vault));
+  }
+}
+
+// Opens the planner. Returns what went wrong, or nothing.
+export async function enter(passcode) {
+  try {
+    const made = await lockKey(passcode, vault.salt, vault.rounds);
+    fill(JSON.parse(await unseal(made, vault)));
+    passkey = made;
+    return '';
+  } catch {
+    return 'That passcode is not right.';
+  }
+}
+
+export async function rightPasscode(passcode) {
+  try {
+    await unseal(await lockKey(passcode, vault.salt, vault.rounds), vault);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Sets the first passcode, or a new one.
+export async function setPasscode(passcode) {
+  const salt = newSalt();
+  const made = await lockKey(passcode, salt);
+  await writing;
+  passkey = made;
+  vault = { salt, rounds: ROUNDS };
+  await persist();
+  for (const name of [KEY, GITHUB_KEY, EVENTS]) localStorage.removeItem(name);
+}
+
+// Changes on this device that GitHub does not have, readable before the passcode is typed.
+export const waiting = () => vault?.waiting || 0;
 
 const setStatus = (text) => {
   status = text;
@@ -58,12 +143,21 @@ export function put(record) {
 }
 
 // Another tab on this device saved something: take it in before we overwrite it.
-addEventListener('storage', (e) => {
-  if (e.key !== KEY || !e.newValue) return;
-  const other = JSON.parse(e.newValue);
+addEventListener('storage', async (e) => {
+  if (e.key !== (vault ? VAULT : KEY) && e.key !== VAULT) return;
+  // Signed out, or given a passcode, in the other tab.
+  if (!e.newValue || (!vault && e.key === VAULT)) return location.reload();
+  let other = JSON.parse(e.newValue);
+  if (vault) {
+    if (!passkey) return void (vault = other);
+    if (other.salt !== vault.salt) return location.reload();
+    other = JSON.parse(await unseal(passkey, other));
+  }
   let changed = false;
   for (const r of Object.values(other.records)) changed = merge(records, r) || changed;
   for (const id of other.dirty) dirty.add(id);
+  // The other tab may have saved without something typed here a moment ago.
+  if (Object.values(records).some((r) => !(other.records[r.id]?.u >= r.u))) persist();
   if (changed) listener('data');
 });
 
@@ -122,7 +216,6 @@ async function pull() {
   if (found['events.json'] && found['events.json'] !== eventsSha) {
     events = JSON.parse(await download(found['events.json'])).events;
     eventsSha = found['events.json'];
-    localStorage.setItem(EVENTS, JSON.stringify({ sha: eventsSha, events }));
     changed = true;
   }
   head = commit;
@@ -164,7 +257,7 @@ async function push() {
 
 function refuse() {
   key = '';
-  localStorage.removeItem(GITHUB_KEY);
+  persist();
   if (locked()) listener('locked');
   else setStatus(HERE);
 }
@@ -207,13 +300,20 @@ export async function unlock(given) {
     if (err.code === 403 || err.code === 404) return `This key cannot open ${REPO}.`;
     return 'Cannot reach GitHub.';
   }
-  localStorage.setItem(GITHUB_KEY, key);
-  await sync();
+  if (passkey) await persist();
   return '';
 }
 
-export function lock() {
-  for (const name of [KEY, GITHUB_KEY, EVENTS]) localStorage.removeItem(name);
+// Asks for the passcode again, once what was typed last is safely written.
+export async function lock() {
+  await writing;
+  passkey = null;
+  location.reload();
+}
+
+// Takes the planner off this device. What is on GitHub stays.
+export function forget() {
+  for (const name of [KEY, GITHUB_KEY, EVENTS, VAULT]) localStorage.removeItem(name);
   location.reload();
 }
 

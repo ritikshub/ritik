@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import * as store from './store.js';
+import { weakness } from './vault.js';
 import { makeScene, climb, makeBanner, setBanner } from './scene.js';
 import { h, button, icon, nice, MONTHS, CLOSE, LEFT, RIGHT } from './dom.js';
 import { HOLIDAYS } from './holidays.js';
@@ -16,7 +17,6 @@ const PAGES = [
   ['fitness', 'Fitness', '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'],
   ['books', 'Books', '<path d="M12 6C10 4 7 4 4 5v13c3-1 6-1 8 1 2-2 5-2 8-1V5c-3-1-6-1-8 1v13"/>'],
 ];
-const PHASES = [['auto', 'Auto'], ['dawn', 'Dawn'], ['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
 
 const today = () => L.dayKey(new Date());
 const ui = {
@@ -182,7 +182,7 @@ function dayNote(day) {
   };
   box.addEventListener('input', () => {
     clearTimeout(timer);
-    timer = setTimeout(save, 800);
+    timer = setTimeout(save, 250);
     flushNote = save;
   });
   box.addEventListener('change', save);
@@ -205,9 +205,8 @@ function greeting() {
   return hour < 17 ? 'Good afternoon,' : 'Good evening,';
 }
 
+// The look follows the clock: dawn from 5, day from 8, dusk from 17, night from 20.
 function phase() {
-  const choice = localStorage.getItem('p27-phase') || 'auto';
-  if (choice !== 'auto') return choice;
   const hour = new Date().getHours();
   if (hour >= 5 && hour < 8) return 'dawn';
   if (hour >= 8 && hour < 17) return 'day';
@@ -222,7 +221,6 @@ const go = (day) => {
 function todayHero() {
   const day = ui.day || today();
   const now = today();
-  const chosen = localStorage.getItem('p27-phase') || 'auto';
   return [
     h('div', { class: 'intro' },
       h('div', { class: 'dates' },
@@ -233,14 +231,6 @@ function todayHero() {
       h('h1', {}, greeting(), h('br'), 'Ritik'),
       h('p', {}, 'My word for 2027 is ',
         editable('word', records.word?.value || 'Unwritten', (value) => put({ id: 'word', type: 'word', value }), 'word'))),
-    h('div', { class: 'phases', role: 'group', 'aria-label': 'Sky' },
-      PHASES.map(([id, label]) =>
-        button(label, () => { localStorage.setItem('p27-phase', id); render(true); }, chosen === id ? 'on' : ''))),
-    button(`Sky: ${PHASES.find((p) => p[0] === chosen)[1]}`, () => {
-      const next = PHASES[(PHASES.findIndex((p) => p[0] === chosen) + 1) % PHASES.length][0];
-      localStorage.setItem('p27-phase', next);
-      render(true);
-    }, 'sky-next'),
   ];
 }
 
@@ -719,11 +709,13 @@ function yearPage() {
     part('Your data', null,
       h('div', { class: 'row' },
         button('Download backup', store.backup, 'primary'),
-        store.connected()
-          ? button(ui.sure === 'lock' ? `Sure? ${store.unsynced()} changes are not on GitHub yet` : 'Lock this device', () => {
-              if (store.unsynced() && ui.sure !== 'lock') { ui.sure = 'lock'; render(true); } else store.lock();
-            })
-          : button('Connect GitHub', lockScreen))),
+        !store.connected() && button('Connect GitHub', () => lockScreen('key')),
+        button(store.hasPasscode() ? 'Change passcode' : 'Set a passcode', () => lockScreen('new')),
+        store.hasPasscode() && button('Lock now', leave),
+        store.hasPasscode() && button(
+          ui.sure !== 'out' ? 'Remove from this device'
+            : store.unsynced() ? `Sure? ${store.unsynced()} changes are not on GitHub and will be lost` : 'Sure? It stays on GitHub',
+          () => { if (ui.sure === 'out') store.forget(); else { ui.sure = 'out'; render(true); } }))),
   ];
 }
 
@@ -767,26 +759,91 @@ const page = () => {
   return PAGES.some((p) => p[0] === id) ? id : 'calendar';
 };
 
-function lockScreen() {
-  const input = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'GitHub key', placeholder: 'GitHub key' });
+// Hides the page at once, then locks it.
+function leave() {
+  flushNote?.();
+  root.replaceChildren();
+  store.lock();
+}
+
+// One field at the door: the passcode, the GitHub key, or choosing a passcode.
+function lockScreen(step = store.needs()) {
+  const field = (name, label, autocomplete) =>
+    h('input', { type: 'password', id: name, name, autocomplete, required: true, 'aria-label': label, placeholder: label });
   const error = h('p', { class: 'error', role: 'alert' });
+  const open = h('button', { class: 'primary' }, step === 'new' ? 'Save passcode' : 'Open');
+  const opened = !store.locked(); // came here from inside the planner
+  const old = step === 'new' && store.hasPasscode() && field('old', 'Your passcode now', 'current-password');
+  const first = step === 'key' ? field('github-key', 'GitHub key', 'off')
+    : step === 'new' ? field('passcode', 'New passcode', 'new-password') : field('passcode', 'Passcode', 'current-password');
+  const second = step === 'new' && field('passcode-again', 'The same passcode again', 'new-password');
+  const next = async () => {
+    if (store.locked()) return lockScreen();
+    // A new device gets everything first, so it never opens empty.
+    if (step !== 'passcode') {
+      open.textContent = 'Getting your planner…';
+      await store.sync();
+      if (store.locked()) return lockScreen();
+    }
+    start();
+    store.sync();
+  };
+  const tryIt = async () => {
+    if (step === 'passcode') return store.enter(first.value);
+    if (step === 'key') return store.unlock(first.value);
+    const weak = weakness(first.value);
+    if (weak) return weak;
+    if (first.value !== second.value) return 'The two passcodes are not the same.';
+    if (old && !(await store.rightPasscode(old.value))) return 'That is not your passcode now.';
+    await store.setPasscode(first.value);
+    return '';
+  };
+  const words = {
+    passcode: ['Welcome back', ''],
+    key: ['Open the planner', 'Paste your GitHub key. You do this once on each device.'],
+    new: [old ? 'Change your passcode' : 'Choose a passcode', 'At least 12 characters. A short sentence works well. The planner asks for it every time you open it.'],
+  }[step];
+  const lost = () => {
+    const n = store.waiting();
+    forgot.replaceChildren(
+      h('p', {}, n ? `${n} ${n === 1 ? 'change' : 'changes'} on this device did not reach GitHub and will be lost. ` : '',
+        'Then paste your GitHub key again and choose a new passcode.'),
+      button('Start again on this device', store.forget, 'danger'));
+  };
+  const forgot = h('div', { class: 'forgot' }, button('I forgot my passcode', lost, 'link'));
   const sky = makeScene();
+  document.body.dataset.phase = phase();
+  document.body.classList.remove('wide');
+  document.body.dataset.page = 'lock';
   root.replaceChildren(h('main', { class: 'lock' },
     h('div', { class: 'hero' }, sky),
     h('div', { class: 'content' }, h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
-        if (!input.value) return;
-        error.textContent = await store.unlock(input.value);
-        if (store.connected()) start();
+        if (open.disabled) return;
+        open.disabled = true;
+        error.textContent = '';
+        const wrong = await tryIt();
+        if (!wrong) return next();
+        open.disabled = false;
+        error.textContent = wrong;
+        first.select();
       },
-    }, h('div', { class: 'logo' }, '2027'), input, h('button', { class: 'primary' }, 'Open'), error))));
+    },
+      h('h1', {}, words[0]),
+      words[1] && h('p', { class: 'muted' }, words[1]),
+      // Lets the phone's password keeper save the passcode under a name.
+      step !== 'key' && h('input', { type: 'text', autocomplete: 'username', value: 'planner', hidden: true }),
+      old, first, second, open, error,
+      opened && button('Back', start, 'link')),
+      step === 'passcode' && forgot)));
   climb(sky, 0);
+  (old || first).focus();
 }
 
 // A redraw that nobody asked for must not wipe what is being typed.
 function render(asked = false) {
-  if (store.locked()) return;
+  if (store.locked() || document.querySelector('.lock')) return;
   const active = document.activeElement;
   const typing = active && content.contains(active) && active.matches('input:not([type=checkbox]), textarea, select');
   if (!asked && (ui.editing || (typing && (active.value || flushNote)))) return;
@@ -836,6 +893,7 @@ function render(asked = false) {
 }
 
 function start() {
+  ui.sure = null;
   root.replaceChildren(nav, h('main', {}, hero, content), toast, wall.dialog);
   render(true);
 }
@@ -859,15 +917,32 @@ setInterval(() => {
 }, 30000);
 
 document.addEventListener('visibilitychange', () => {
+  // A phone may close a hidden page without warning.
+  if (document.hidden) flushNote?.();
+  else if (unattended()) return;
   store.sync();
   if (!document.hidden) render();
 });
 addEventListener('online', () => store.sync());
 
-if (store.locked()) {
-  document.body.dataset.phase = phase();
-  lockScreen();
-} else {
+// Thirty minutes without a touch or a key, and the planner locks itself.
+const AWAY = 30 * 60000;
+let touched = Date.now();
+const unattended = () => {
+  if (!store.hasPasscode() || store.locked() || Date.now() - touched < AWAY) return false;
+  leave();
+  return true;
+};
+for (const kind of ['pointerdown', 'keydown']) {
+  addEventListener(kind, (e) => {
+    if (unattended()) e.stopPropagation();
+    else touched = Date.now();
+  }, true);
+}
+setInterval(unattended, 15000);
+
+if (store.locked()) lockScreen();
+else {
   start();
   store.sync();
 }

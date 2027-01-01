@@ -165,9 +165,6 @@ body[data-phase='night'] .intro { color: var(--ink); }
 .dates .link { padding-block: 0; }
 .intro h1 { margin: var(--s2) 0 var(--s3); }
 .word { font: 400 var(--t-title) var(--display); }
-.phases { display: flex; padding: 3px; border-radius: 7px; background: var(--paper); }
-.phases button { border-radius: 5px; padding: var(--s1) var(--s3); font-size: var(--t-small); }
-.phases button.on { background: var(--action); color: var(--on-action); }
 
 .scene .sun { fill: var(--sun); filter: drop-shadow(0 0 28px var(--sun)); }
 .scene .stars { fill: var(--ink); opacity: 0; }
@@ -305,7 +302,6 @@ ul { list-style: none; margin: 0; padding: 0; }
 .exercise { display: grid; flex: 1; min-width: 0; padding: var(--s1) 0; }
 .exercise strong { font-weight: 500; }
 .nudge { color: var(--rose); font-weight: 700; }
-.sky-next { display: none; }
 
 .toast { position: fixed; left: 50%; bottom: var(--s5); translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: var(--s4); width: max-content; max-width: calc(100% - var(--s6)); padding: var(--s2) var(--s2) var(--s2) var(--s5); border-radius: 7px; background: var(--ink); color: var(--paper); animation: rise 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -338,10 +334,15 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 /* ---------- passcode ---------- */
 .lock { margin: 0; }
-.lock .hero { height: 520px; }
-.lock .content { width: min(100% - var(--s7), 420px); flex: 1; }
+.lock .hero { height: min(46vh, 480px); }
+.lock .content { width: min(100%, 440px); margin: 0 auto; flex: 1; }
 .lock form { display: grid; gap: var(--s3); padding: var(--s5) 0; }
-.lock .logo { padding: 0; color: var(--ink); font-size: 2.5rem; }
+.lock h1 { font-size: 2.25rem; }
+.lock form .link { justify-self: start; padding-inline: 0; }
+.forgot { padding-top: var(--s4); display: grid; gap: var(--s3); justify-items: start; }
+.forgot .link { padding-inline: 0; color: var(--muted); }
+button:disabled { opacity: 0.6; cursor: default; }
+body[data-page='lock'] { background: var(--paper); }
 
 @media (max-width: 760px) {
   :root { --t-hero: 2.5rem; --t-big: 1.625rem; }
@@ -364,8 +365,6 @@ ul { list-style: none; margin: 0; padding: 0; }
   .intro h1 { font-size: 1.75rem; margin-bottom: var(--s1); }
   .intro h1 br { display: none; }
   .intro .word { font-size: var(--t-body); }
-  .phases { display: none; }
-  .sky-next { display: block; position: absolute; right: var(--s2); bottom: var(--s2); background: var(--paper); border-radius: 99px; font-size: var(--t-small); padding: var(--s1) var(--s3); }
   .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .hero.slim { height: 144px; padding-bottom: 0; }
   .hero .scene.banner { top: auto; bottom: -1px; left: 0; width: 100%; height: 145px; }
@@ -390,16 +389,18 @@ ul { list-style: none; margin: 0; padding: 0; }
 }
 
 /* ---------- the year wall ---------- */
-.big { --kind: oklch(0.44 0.135 20); --on: oklch(0.96 0.02 88); }
-.adventure { --kind: oklch(0.79 0.125 82); }
-.trip { --kind: oklch(0.72 0.085 145); }
-.work { --kind: oklch(0.7 0.115 48); }
-.people { --kind: oklch(0.73 0.07 240); }
-.birthday { --kind: oklch(0.75 0.08 355); }
-.holiday { color: var(--rose); font-weight: 700; }
+/* Sticky-note colours: one bright note for each kind of plan, always written on in black. */
+.big { --kind: oklch(0.89 0.145 99); }
+.adventure { --kind: oklch(0.85 0.165 126); }
+.trip { --kind: oklch(0.755 0.145 54); }
+.work { --kind: oklch(0.74 0.105 252); }
+:is(.people, .birthday) { --kind: oklch(0.8 0.115 2); }
+:root { --holiday: oklch(0.72 0.155 306); --on-note: oklch(0.2 0.02 145); }
+.national { --kind: var(--holiday); }
+.doodle { flex: none; width: 48px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.holiday { width: fit-content; padding: var(--s1) var(--s3); border-radius: 4px; background: var(--holiday); color: var(--on-note); font: 700 1.25rem/1.1 'Caveat', 'Kalam', cursive; }
 
-.block, .block:hover { --on: oklch(0.24 0.03 145); background: var(--kind); color: var(--on); font: 700 1rem/0.95 'Caveat', 'Kalam', cursive; }
-.block.big, .block.big:hover { --on: oklch(0.98 0.01 90); }
+.block, .block:hover { --on: oklch(0.2 0.02 145); background: var(--kind); color: var(--on); font: 700 1rem/0.95 'Caveat', 'Kalam', cursive; }
 .there { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
 .there .block { padding: var(--s2) var(--s3); font-size: 1.25rem; }
 
@@ -423,14 +424,14 @@ body.wide .hero .ist { top: 50%; right: calc(44% + var(--s5)); translate: 0 -50%
 body[data-page='today'] .content { padding-top: 0; }
 body[data-page='today'] .spread { min-height: max(360px, calc(100vh - 500px)); }
 
-.legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); margin: 0 0 var(--s2) calc(var(--s2) * -1); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); }
 .legend p { margin-left: auto; font-size: var(--t-small); }
-.legend .kind { display: inline-flex; align-items: center; gap: 6px; padding: var(--s1) var(--s2); font-weight: 700; font-size: var(--t-small); }
-.legend .kind::before { content: ''; width: 14px; height: 14px; border-radius: 3px; background: var(--kind); }
-.legend .kind:disabled { cursor: default; background: none; }
-.legend .kind[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
-.legend small { font-size: inherit; font-weight: 400; color: var(--muted); }
-.legend [aria-pressed='true'] small { color: inherit; }
+.legend .kind { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--s2); border-radius: 2px; background: var(--kind); color: oklch(0.2 0.02 145); font: 700 1.25rem/1 'Caveat', 'Kalam', cursive; transition: translate 0.15s; }
+.legend .doodle { width: 34px; height: 20px; }
+.legend .kind:not(:disabled):hover { translate: 0 -2px; }
+.legend .kind:disabled { opacity: 1; cursor: default; }
+.legend .kind[aria-pressed='true'] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.legend small { font: 500 0.8125rem/1 var(--sans); }
 
 /* Rows are drawn firmly and days lightly, so the eye reads a month first. */
 .poster { --line: color-mix(in oklch, var(--ink) 42%, var(--paper)); --hair: color-mix(in oklch, var(--ink) 15%, var(--paper)); display: grid; grid-template-rows: repeat(12, minmax(0, 1fr)); height: max(calc(100vh - 200px), 640px); user-select: none; }
@@ -444,8 +445,10 @@ body[data-page='today'] .spread { min-height: max(360px, calc(100vh - 500px)); }
 .poster .day span { padding-top: 1px; font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .day.past b { font-weight: 500; color: var(--muted); }
 .day.weekend { background: color-mix(in oklab, var(--brass) 16%, var(--paper)); }
-/* A red-letter day, as calendars have always printed them. */
-.day.holy b { font-weight: 800; color: var(--rose); }
+/* A national holiday wears its own note colour. */
+.day.holy b { font-weight: 800; }
+.day.holy:not(.sel, :hover, :active) { background: color-mix(in oklab, var(--holiday) 30%, var(--paper)); }
+.day.holy:not(.now) b, .poster .day.holy span { color: var(--ink); }
 .day:hover { background: color-mix(in oklch, var(--action) 16%, var(--paper)); }
 .day:active, .day.sel { background: color-mix(in oklch, var(--kind, var(--gold)) 72%, var(--paper)); }
 .poster .day.now { box-shadow: inset 0 0 0 2px var(--action); }
@@ -458,8 +461,9 @@ body[data-page='today'] .spread { min-height: max(360px, calc(100vh - 500px)); }
 .ridge path { fill: var(--went); opacity: 0.34; }
 
 .blocks { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(31, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); pointer-events: none; padding-bottom: 3px; }
-.blocks em { grid-row: 1; min-width: 0; margin-top: 16px; padding: 0 2px 0 4px; font: 500 0.8125rem/0.94 var(--sans); overflow: hidden; }
+.blocks em { grid-row: 1; place-self: start; min-width: 0; max-width: calc(100% - 2px); margin: 17px 1px 0; padding: 0 3px 1px; border-radius: 3px; background: var(--holiday); color: var(--on-note); font: 600 0.8125rem/0.94 var(--sans); overflow: hidden; }
 .blocks em.line { white-space: nowrap; }
+.blocks em.tight { margin-inline: 0; max-width: 100%; padding-inline: 2px; font-size: 0.75rem; font-weight: 500; }
 .blocks .block { --top: 19px; grid-row: 1; pointer-events: auto; position: relative; min-width: 0; margin: 0 1px; padding: 1px 2px 1px 4px; border-radius: 4px; text-align: left; overflow: hidden; overflow-wrap: break-word; transition: opacity 0.2s;
   height: calc((100% - var(--top)) / var(--lanes) - 1px); top: calc(var(--top) + (100% - var(--top)) / var(--lanes) * var(--lane)); }
 .blocks .block.low { --top: 31px; }
@@ -484,7 +488,8 @@ body[data-page='calendar'] .content { padding: 0; }
 .tabs button[aria-current] { background: var(--paper); }
 .tabs .now span:first-child { margin: -4px 0 -4px -8px; padding: 5px 8px 4px; border-radius: 4px; background: var(--action); color: var(--on-action); }
 .marks { display: flex; gap: 3px; height: 8px; }
-.marks i, .coming i { width: 8px; height: 8px; border-radius: 2px; background: var(--kind); }
+.marks i, .coming i { width: 9px; height: 9px; border-radius: 1px; background: var(--kind); }
+.coming i { width: 12px; height: 12px; }
 
 .month { display: grid; grid-template-rows: auto repeat(var(--weeks), minmax(0, 1fr)); min-width: 0; padding: var(--s3) 0 0 var(--s3); user-select: none; }
 .weekdays, .week-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
@@ -495,7 +500,7 @@ body[data-page='calendar'] .content { padding: 0; }
 .month .day { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 28px minmax(0, 1fr); align-items: start; column-gap: var(--s1); min-width: 0; padding: var(--s1) var(--s1) 0; border-radius: 0; border-left: 1px solid var(--hair); text-align: left; transition: background-color 0.15s; }
 .month .day:first-child { border-left: 0; }
 .month .day b { display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: 4px; font: 400 1.1875rem/1 var(--display); font-variant-numeric: lining-nums; }
-.month .day em { align-self: center; font: 500 var(--t-small)/1 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.month .day em { align-self: center; justify-self: start; max-width: 100%; padding: 1px 5px 2px; border-radius: 3px; background: var(--holiday); color: var(--on-note); font: 600 0.8125rem/0.96 var(--sans); overflow: hidden; text-wrap: balance; }
 .month .day.outside :is(b, em, .things) { opacity: 0.45; }
 .month .day.picked { box-shadow: inset 0 0 0 2px var(--action); }
 .things { grid-column: 1 / -1; display: grid; gap: 2px; padding: calc(var(--bars) * 28px + 2px) var(--s1) 0; min-width: 0; font-weight: 400; }
@@ -585,11 +590,12 @@ body[data-page='calendar'] .content { padding: 0; }
 .edges { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); }
 .edges label { display: grid; font-size: var(--t-small); color: var(--muted); }
 .edges input { font-size: var(--t-body); color: var(--ink); }
-.kinds { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; border: 0; }
+.kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .kinds legend { padding: 0 0 var(--s2); font-size: var(--t-small); color: var(--muted); }
-.kinds .kind { padding: var(--s1) var(--s3); border-radius: 99px; border: 2px solid var(--kind); font-weight: 700; cursor: pointer; }
-.kinds .kind:has(:checked) { background: var(--kind); color: var(--on, oklch(0.24 0.03 145)); }
-.kinds .kind:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.kinds .kind { display: grid; justify-items: center; align-content: center; gap: var(--s1); height: 76px; border-radius: 2px; background: linear-gradient(color-mix(in oklab, var(--kind) 88%, white), var(--kind)); color: oklch(0.2 0.02 145); font: 700 1.0625rem/1 'Caveat', 'Kalam', cursive; cursor: pointer; transition: translate 0.15s; }
+.kinds .kind:hover { translate: 0 -2px; }
+.kinds .kind:has(:checked) { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+.kinds .kind:has(:focus-visible) { outline: 2.5px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 7px var(--rule); }
 .kinds input { position: absolute; opacity: 0; pointer-events: none; }
 
 @media (max-width: 760px) {
