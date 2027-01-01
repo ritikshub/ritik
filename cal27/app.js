@@ -467,49 +467,59 @@ function goalsPage() {
 
 const RUNS = [['run', 'Run'], ['5k', '5K race', 5], ['10k', '10K race', 10], ['half', 'Half marathon', 21.1], ['full', 'Marathon', 42.2]];
 const km = (n) => `${Number(n.toFixed(1))} km`;
+// Under the distance: the time and pace when known, then the name it was given.
+const runWords = (r) => [r.minutes && `${L.duration(r.minutes)}, ${L.pace(r)} per km`, r.name || (r.kind !== 'run' && RUNS.find(([id]) => id === r.kind)?.[1])].filter(Boolean).join(' · ') || 'Run';
 const ran = (r) => `${km(r.km)}${r.minutes ? ` in ${L.duration(r.minutes)}, ${L.pace(r)} per km` : ''}`;
 
 function runForm(day) {
-  const field = (id, label, attrs) => h('input', { id, type: 'number', placeholder: label, 'aria-label': label, autocomplete: 'off', ...attrs });
-  const kind = h('select', { id: 'run-kind', 'aria-label': 'Run or race' }, RUNS.map(([id, label]) => h('option', { value: id }, label)));
-  const distance = field('run-km', 'Km', { min: 0.1, max: 500, step: 'any', required: true });
-  const minutes = field('run-minutes', 'Minutes', { min: 1, max: 6000 });
-  // A race has a known distance.
-  kind.addEventListener('change', () => {
-    const known = RUNS.find(([id]) => id === kind.value)[2];
-    if (known) distance.value = known;
+  const field = (id, label, attrs) => h('label', {}, h('span', {}, label), h('input', { id, autocomplete: 'off', ...attrs }));
+  const distance = field('run-km', 'Distance (km)', { type: 'number', inputmode: 'decimal', placeholder: '5.4', min: 0.1, max: 500, step: 'any', required: true });
+  const minutes = field('run-minutes', 'Time (minutes)', { type: 'number', inputmode: 'numeric', placeholder: '34', min: 1, max: 6000 });
+  // Any words will do: "Morning run", "Treadmill". The list only suggests.
+  const name = field('run-name', 'Name (if you like)', { type: 'text', list: 'run-names', placeholder: 'Morning run', maxlength: 40 });
+  const names = h('datalist', { id: 'run-names' }, RUNS.slice(1).map(([, label]) => h('option', { value: label })));
+  const [km, mins, words] = [distance, minutes, name].map((l) => l.lastChild);
+  const race = () => RUNS.find(([, label]) => label.toLowerCase() === words.value.trim().toLowerCase());
+  // A race has a known distance, for when nothing is typed yet.
+  words.addEventListener('input', () => {
+    if (race()?.[2] && !km.value) km.value = race()[2];
   });
   return h('form', {
-    class: 'row run',
+    class: 'run',
     onsubmit: (e) => {
       e.preventDefault();
-      put({ id: newId('run'), type: 'run', date: day, kind: kind.value, km: Number(distance.value), minutes: Number(minutes.value) || null });
-      distance.value = minutes.value = '';
+      const title = words.value.trim();
+      put({ id: newId('run'), type: 'run', date: day, kind: race()?.[0] || 'run', ...(title && !race() && { name: title }), km: Number(km.value), minutes: Number(mins.value) || null });
+      km.value = mins.value = words.value = '';
       render(true);
     },
-  }, kind, distance, minutes, h('button', { class: 'primary' }, 'Add'));
+  }, distance, minutes, name, names, h('button', { class: 'primary' }, 'Add run'));
 }
 
-// Yes, no, or not answered. Pressing the chosen one again clears it.
+// Asked once a day. Once answered it only says so, with a way to change it.
 function gymAsk(day, onToday = false) {
   const id = `gym:${day}`;
   const went = L.gymDays(records).has(day) ? true : records[id]?.went ?? null;
   const answer = (value) => {
-    put({ ...records[id], id, type: 'gym', date: day, went: went === value && records[id] ? null : value });
+    put({ ...records[id], id, type: 'gym', date: day, went: value });
     render(true);
   };
-  const choice = (label, value) => h('button', {
-    type: 'button', class: value ? 'yes' : 'no', 'aria-pressed': String(went === value),
-    onclick: () => answer(value),
-  }, label);
+  const choice = (label, value) => h('button', { type: 'button', class: value ? 'yes' : 'no', onclick: () => answer(value) }, label);
   const when = day === today() ? 'today' : `on ${nice(day, { day: 'numeric', month: 'short' })}`;
-  return h('div', { class: 'ask' },
-    h('p', {}, `Did you go to the gym ${when}?`),
-    h('div', { role: 'group', 'aria-label': `Gym ${when}` }, choice('Yes', true), choice('No', false)),
-    onToday && h('a', {
-      href: '#fitness', class: 'muted',
-      onclick: () => { ui.gymDay = day === today() ? null : day; ui.gymMonth = null; },
-    }, 'Log a run'));
+  const run = onToday && h('a', {
+    href: '#fitness', class: 'muted',
+    onclick: () => { ui.gymDay = day === today() ? null : day; ui.gymMonth = null; },
+  }, 'Log a run');
+  if (went === null) {
+    return h('div', { class: 'ask' },
+      h('p', {}, `Did you go to the gym ${when}?`),
+      h('div', { role: 'group', 'aria-label': `Gym ${when}` }, choice('Yes', true), choice('No', false)),
+      run);
+  }
+  return h('div', { class: `ask answered ${went ? 'went' : 'missed'}` },
+    h('p', {}, went ? `You went to the gym ${when}.` : `No gym ${when}.`),
+    button('Change', () => answer(!went), 'link', went ? 'Change to: did not go' : 'Change to: went'),
+    run);
 }
 
 function gymCalendar(day) {
@@ -586,10 +596,10 @@ function fitnessPage() {
             ? [h('p', { class: 'muted' }, `${total(now.slice(0, 7))} this month, ${total('2027')} in 2027. Longest ${km(Math.max(...runs.map((r) => r.km)))}.`),
               h('ul', { class: 'items' }, runs.map((r) =>
                 h('li', {},
-                  h('span', { class: 'exercise' }, h('strong', {}, RUNS.find(([id]) => id === r.kind)[1]), h('small', {}, ran(r))),
+                  h('span', { class: 'exercise' }, h('strong', {}, km(r.km)), h('small', {}, runWords(r))),
                   h('small', {}, nice(r.date, { day: 'numeric', month: 'short' })),
                   remover(r.id, () => change(r.id, { del: true }), 'Remove run'))))]
-            : h('p', { class: 'muted' }, 'Add your first run above. Races like a half marathon go here too.')))),
+            : h('p', { class: 'muted' }, 'Add your first run above: the distance is enough. Races go here too.')))),
   ];
 }
 

@@ -1,5 +1,5 @@
 // Lets the page open with no internet: network first, last copy otherwise.
-const CACHE = 'p27-v17';
+const CACHE = 'p27-v18';
 const FILES = ['./', 'app.css', 'app.js', 'config.js', 'dom.js', 'holidays.js', 'icon.svg', 'logic.js', 'month.js', 'scene.js', 'store.js', 'vault.js', 'wall.js'];
 
 self.addEventListener('install', (e) => {

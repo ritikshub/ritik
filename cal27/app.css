@@ -266,8 +266,9 @@ body[data-phase='night'] .snow { fill: oklch(0.62 0.05 285); }
 .ask p { font: 400 var(--t-title) var(--display); margin-right: auto; }
 .ask [role='group'] { display: flex; gap: var(--s2); }
 .ask button { min-width: 64px; border: 1.5px solid var(--rule); font-weight: 700; }
-.ask button.yes[aria-pressed='true'] { background: var(--went); border-color: var(--went); color: var(--paper); }
-.ask button.no[aria-pressed='true'] { background: var(--rose); border-color: var(--rose); color: var(--paper); }
+.ask.answered p::before { content: ''; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.5em; border-radius: 50%; background: var(--rose); vertical-align: 0.1em; }
+.ask.answered.went p::before { background: var(--went); }
+.ask.answered button { min-width: 0; border: 0; font-weight: 400; }
 .ask button:disabled { cursor: default; }
 .ask button:disabled[aria-pressed='false'] { opacity: 0.4; }
 
@@ -284,7 +285,11 @@ body[data-phase='night'] .snow { fill: oklch(0.62 0.05 285); }
 
 .row { display: flex; gap: var(--s3); flex-wrap: wrap; align-items: center; margin-top: var(--s3); }
 .row input:not([type='date']) { flex: 1 1 140px; }
-.row.run input { flex: 1 1 64px; width: 64px; }
+form.run { display: grid; grid-template-columns: 1fr 1fr 1.6fr auto; gap: var(--s3); align-items: end; margin-top: var(--s3); }
+form.run label { display: grid; gap: var(--s1, 4px); min-width: 0; }
+form.run label span { font-size: var(--t-small, 0.8rem); color: var(--muted); }
+form.run input { width: 100%; min-width: 0; }
+@media (max-width: 560px) { form.run { grid-template-columns: 1fr 1fr; } form.run label:nth-of-type(3) { grid-column: 1 / -1; } form.run button { grid-column: 1 / -1; } }
 .active { margin-top: var(--s3); }
 
 ul { list-style: none; margin: 0; padding: 0; }
