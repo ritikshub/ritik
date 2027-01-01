@@ -210,3 +210,29 @@ test('search finds words in titles and notes, and skips what was removed', () =>
   assert.deepEqual(L.find(r, ' plumb ').map((x) => x.id), ['note:2027-02-01', 'a']);
   assert.deepEqual(L.find(r, 'p'), []);
 });
+
+test('the numbers for a week, a month and the year', () => {
+  const run = (id, date, km, minutes = null) => ({ id, type: 'run', date, km, minutes, u: 1 });
+  const gym = (date, went = true) => ({ id: `gym:${date}`, type: 'gym', date, went, u: 1 });
+  const r = book(
+    gym('2027-01-04'), gym('2027-01-06'), gym('2027-01-07', false), gym('2027-02-02'),
+    run('r1', '2027-01-05', 5, 30), run('r2', '2027-01-05', 3), run('r3', '2027-02-10', 10, 65),
+    todo('a', '2027-01-04', '2027-01-06'), todo('b', '2027-01-20'),
+    habit('h', '2027-01-05', '2027-01-08'), tick('h', '2027-01-05'), tick('h', '2027-01-07'),
+    { id: 'n', type: 'note', date: '2027-01-06', text: 'Legs were tired', u: 1 },
+  );
+  const week = L.statsOf(r, ...L.spanOf('week', '2027-01-06'), '2027-03-01');
+  assert.deepEqual([week.days, week.gym, week.runs, week.runDays, week.km, week.minutes, week.timedKm, week.longest], [7, 2, 2, 1, 8, 30, 5, 5]);
+  assert.deepEqual([week.todos, week.kept, week.asked, week.notes], [1, 2, 3, 1]);
+  const year = L.statsOf(r, ...L.spanOf('year', '2027-01-06'), '2027-03-01');
+  assert.deepEqual([year.days, year.gym, year.runs, year.km], [60, 3, 3, 18]);
+  // A week still running counts only the days so far.
+  assert.equal(L.statsOf(r, '2027-01-04', '2027-01-10', '2027-01-05').days, 2);
+  assert.equal(L.statsOf(r, '2027-01-04', '2027-01-10', '2027-01-05').asked, 1);
+  assert.equal(L.statsOf(r, ...L.spanOf('week', '2027-01-01'), '2027-01-01').days, 1);
+  assert.deepEqual(L.spanOf('month', '2027-02-14'), ['2027-02-01', '2027-02-28']);
+  assert.deepEqual(L.partsOf('month', '2027-02-01', '2027-02-28').length, 4);
+  assert.deepEqual(L.partsOf('month', '2027-01-01', '2027-01-31')[0], ['2027-01-01', '2027-01-03']);
+  assert.equal(L.partsOf('year', '2027-01-01', '2027-12-31').length, 12);
+  assert.equal(L.partsOf('week', '2027-01-04', '2027-01-10').length, 7);
+});

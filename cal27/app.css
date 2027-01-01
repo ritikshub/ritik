@@ -541,6 +541,27 @@ body[data-page='calendar'] .content { padding: 0; }
 .coming i { display: inline-block; margin-right: var(--s2); }
 .coming small { flex: none; color: var(--muted); font-size: var(--t-small); }
 
+/* ---------- stats ---------- */
+.spans { display: flex; gap: var(--s1); }
+.spans button { border: 1.5px solid var(--rule); font-weight: 700; }
+.spans button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s5); padding: var(--s5) 0; }
+.stat { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.stat .figure { font: 400 var(--t-hero)/1.1 var(--display); font-variant-numeric: lining-nums; }
+.stat small { color: var(--muted); font-size: var(--t-small); }
+.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: lining-nums tabular-nums; }
+.numbers th, .numbers td { padding: var(--s2); border-bottom: 1px solid var(--rule); text-align: right; font-weight: 400; }
+.numbers th:first-child { padding-left: 0; text-align: left; }
+.numbers td:last-child, .numbers th:last-child { padding-right: 0; }
+.numbers thead th { font-size: var(--t-small); color: var(--muted); font-weight: 500; }
+.numbers th button { padding: 0; font: inherit; text-align: left; }
+.numbers th button:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.numbers .none, .numbers .ahead { color: var(--muted); }
+.numbers .now th:first-child { font-weight: 800; }
+.items li > strong { white-space: nowrap; font-variant-numeric: lining-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 760px) { .stats { grid-template-columns: 1fr 1fr; } .stat .figure { font-size: var(--t-big); } }
+
 .turn { display: flex; align-items: center; gap: var(--s1); }
 .turn .icon { width: 36px; height: 36px; min-height: 0; border-radius: 5px; color: inherit; box-shadow: inset 0 0 0 1px var(--rule); }
 .hero .turn .icon { color: var(--brass); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brass) 55%, var(--cloth)); }

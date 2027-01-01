@@ -129,21 +129,88 @@ export function aimsIn(records, span, from) {
       .map((s) => ({ id: s.id, title: s.title, done: s.done, area: areaOf(g), goal: g.title })))];
 }
 
+// How often each habit was kept between two days, counting only the days it asked for.
+export function habitsBetween(records, first, last) {
+  return live(records, 'habit').sort(byAge).map((h) => {
+    let of = 0;
+    let done = 0;
+    const end = h.to && h.to <= last ? addDays(h.to, -1) : last;
+    for (let d = h.from > first ? h.from : first; d <= end; d = addDays(d, 1)) {
+      if (!habitOn(h, d)) continue;
+      of++;
+      if (records[tickId(h.id, d)]?.on) done++;
+    }
+    return { id: h.id, title: h.title, of, done };
+  }).filter((h) => h.of > 0);
+}
+
 // One week to look back on: what got done, the habits kept, the gym, the running and the notes.
 export function weekOf(records, from, today) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const inWeek = (day) => !!day && from <= day && day <= days[6];
-  const habits = live(records, 'habit').sort(byAge).map((h) => {
-    const asked = days.filter((d) => d <= today && h.from <= d && (!h.to || d < h.to) && habitOn(h, d));
-    return { id: h.id, title: h.title, of: asked.length, done: asked.filter((d) => records[tickId(h.id, d)]?.on).length };
-  }).filter((h) => h.of > 0);
   return {
     days,
     done: live(records, 'todo').filter((t) => inWeek(t.done)).sort((a, b) => a.done.localeCompare(b.done) || byAge(a, b)),
-    habits,
+    habits: habitsBetween(records, from, days[6] < today ? days[6] : today),
     gym: [...gymDays(records)].filter(inWeek).length,
     km: live(records, 'run').filter((r) => inWeek(r.date)).reduce((sum, r) => sum + r.km, 0),
     notes: live(records, 'note').filter((n) => inWeek(n.date) && n.text.trim()).sort((a, b) => a.date.localeCompare(b.date)),
+  };
+}
+
+// The first and last day of a week, a month or the year that holds `day`.
+export function spanOf(span, day) {
+  if (span === 'year') return [`${day.slice(0, 4)}-01-01`, `${day.slice(0, 4)}-12-31`];
+  const first = periodStart(span, day);
+  return [first, span === 'week' ? addDays(first, 6) : addDays(turnPeriod('month', first, 1), -1)];
+}
+
+// A week splits into its days, a month into its weeks, a year into its months.
+export function partsOf(span, first, last) {
+  const parts = [];
+  if (span === 'week') for (let d = first; d <= last; d = addDays(d, 1)) parts.push([d, d]);
+  if (span === 'month') {
+    for (let d = first; d <= last;) {
+      const sunday = addDays(periodStart('week', d), 6);
+      parts.push([d, sunday < last ? sunday : last]);
+      d = addDays(sunday, 1);
+    }
+  }
+  if (span === 'year') for (let d = first; d <= last; d = turnPeriod('month', d, 1)) parts.push(spanOf('month', d));
+  return parts;
+}
+
+// The numbers for any stretch of days: the gym, the running, what got done and the habits kept.
+export function statsOf(records, first, last, today, days = history(records, today)) {
+  const within = (day) => !!day && first <= day && day <= last;
+  const end = last < today ? last : today;
+  const runs = live(records, 'run').filter((r) => within(r.date));
+  const timed = runs.filter((r) => r.minutes);
+  const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
+  const habits = habitsBetween(records, first, end);
+  const asked = [...days].filter(([d, p]) => within(d) && p.total > 0);
+  const aims = live(records, 'aim').filter((a) => within(aimDate(a.from)));
+  return {
+    // The planner starts on 1 January 2027, so the days of December in its first week are not counted.
+    days: aimDate(first) > end ? 0 : Math.round((parseDay(end) - parseDay(aimDate(first))) / 86400000) + 1,
+    gym: [...gymDays(records)].filter(within).length,
+    runs: runs.length,
+    runDays: new Set(runs.map((r) => r.date)).size,
+    km: sum(runs, (r) => r.km),
+    minutes: sum(timed, (r) => r.minutes),
+    timedKm: sum(timed, (r) => r.km),
+    longest: Math.max(0, ...runs.map((r) => r.km)),
+    todos: live(records, 'todo').filter((t) => within(t.done)).length,
+    habits,
+    kept: sum(habits, (h) => h.done),
+    asked: sum(habits, (h) => h.of),
+    goodDays: asked.filter(([, p]) => p.done * 2 >= p.total).length,
+    askedDays: asked.length,
+    aims: aims.length,
+    aimsDone: aims.filter((a) => a.done).length,
+    books: live(records, 'book').filter((b) => within(b.done)).length,
+    lessons: live(records, 'lesson').filter((l) => within(l.date)).length,
+    notes: live(records, 'note').filter((n) => within(n.date) && n.text.trim()).length,
   };
 }
 

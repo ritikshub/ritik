@@ -16,6 +16,7 @@ const PAGES = [
   ['goals', 'Goals', '<path d="M6 21V4M6 5h12l-3 4 3 4H6"/>'],
   ['fitness', 'Fitness', '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>'],
   ['books', 'Books', '<path d="M12 6C10 4 7 4 4 5v13c3-1 6-1 8 1 2-2 5-2 8-1V5c-3-1-6-1-8 1v13"/>'],
+  ['growth', 'Growth', '<path d="M5 20v-8M12 20V4M19 20v-5"/>'],
   ['review', 'Review', '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>'],
 ];
 const GEAR = '<path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/>';
@@ -34,6 +35,7 @@ const ui = {
   book: null,
   nextBook: null, // the book to open once the Books page shows
   review: null, // the week being looked back on, null follows today
+  stats: { span: 'week', day: null }, // the week, month or year being counted, null follows today
   query: '',
   shown: null,
 };
@@ -915,6 +917,101 @@ function reviewPage() {
   ];
 }
 
+/* ---------- growth: the numbers for a week, a month or the year ---------- */
+
+const SPANS = [['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+const share = (done, of) => (of ? `${Math.round((done / of) * 100)}%` : '–');
+
+function statsPage() {
+  const now = today();
+  const { span } = ui.stats;
+  const [first, last] = L.spanOf(span, ui.stats.day || now);
+  const [nowFirst] = L.spanOf(span, now);
+  const current = first === nowFirst;
+  const days = L.history(records, now);
+  const s = L.statsOf(records, first, last, now, days);
+  // Nothing was counted before 2027, so January and its first week have nothing to be compared with.
+  const before = span !== 'year' && first > '2027-01-01' && L.statsOf(records, ...L.spanOf(span, L.addDays(first, -1)), now, days);
+  const short = { day: 'numeric', month: 'short' };
+  const show = (to, day = null) => { ui.stats = { span: to, day: day && L.spanOf(to, day)[0] === L.spanOf(to, now)[0] ? null : day }; render(true); };
+  const name = span === 'year' ? first.slice(0, 4)
+    : span === 'month' ? `${MONTHS[Number(first.slice(5, 7)) - 1]} ${first.slice(0, 4)}`
+    : current ? 'This week' : first === L.addDays(nowFirst, -7) ? 'Last week' : `Week of ${nice(first, short)}`;
+  const word = span === 'year' ? `in ${first.slice(0, 4)}` : `${current ? 'this' : 'that'} ${span}`;
+  const was = (value) => before && `${value} the ${span} before`;
+
+  const tile = (label, value, ...lines) => h('div', { class: 'stat' },
+    h('p', { class: 'muted' }, label), h('p', { class: 'figure' }, value), lines.filter(Boolean).map((line) => h('small', {}, line)));
+  const none = () => h('span', { class: 'none' }, '–');
+  const cell = (value, text = value) => h('td', {}, value ? String(text) : none());
+
+  const rows = L.partsOf(span, first, last).map(([a, b]) => {
+    const p = L.statsOf(records, a, b, now, days);
+    const label = span === 'week' ? nice(a, { weekday: 'short', day: 'numeric' })
+      : span === 'month' ? (a === b ? nice(a, short) : `${nice(a, { day: 'numeric' })} to ${nice(b, short)}`)
+      : MONTHS[Number(a.slice(5, 7)) - 1];
+    const open = span === 'week' ? () => openDay(a) : () => show(span === 'month' ? 'week' : 'month', a);
+    return h('tr', { class: a > now ? 'ahead' : a <= now && now <= b ? 'now' : '' },
+      h('th', { scope: 'row' }, a > now && span === 'week' ? label : button(label, open)),
+      cell(p.gym, span === 'week' ? 'Yes' : p.gym),
+      cell(p.km, km(p.km)),
+      cell(p.todos),
+      h('td', {}, p.asked ? share(p.kept, p.asked) : none()));
+  });
+
+  const line = (label, value) => h('li', {}, h('span', { class: 'editable' }, label), h('strong', {}, value));
+
+  return [
+    h('header', { class: 'tally' },
+      h('div', {},
+        h('p', { class: 'climb' }, name),
+        h('p', { class: 'muted' }, `${nice(first, short)} to ${nice(last, short)}${current && last > now ? `, ${many(s.days, 'day')} so far` : ''}.`)),
+      h('div', { class: 'spans', role: 'group', 'aria-label': 'Count by' },
+        SPANS.map(([id, label]) => h('button', { type: 'button', 'aria-pressed': String(id === span), onclick: () => show(id, id === 'year' ? null : ui.stats.day) }, label))),
+      span !== 'year' && h('div', { class: 'turn' },
+        button(icon(LEFT), () => show(span, L.addDays(first, -1)), 'icon', `Earlier ${span}`),
+        !current && first < nowFirst && button(icon(RIGHT), () => show(span, L.addDays(last, 1)), 'icon', `Later ${span}`),
+        !current && button(`This ${span}`, () => show(span), 'link'))),
+    h('section', { class: 'stats' },
+      tile('Gym days', String(s.gym), `out of ${many(s.days, 'day')}`, was(before.gym)),
+      tile('Distance run', km(s.km), s.runs ? `${many(s.runs, 'run')}${s.minutes ? `, ${L.duration(s.minutes)}` : ''}` : 'No runs', was(km(before.km || 0))),
+      tile('To-dos done', String(s.todos), was(before.todos)),
+      tile('Habits kept', share(s.kept, s.asked), s.asked ? `${s.kept} of ${s.asked} ticks` : 'No habits running', before && before.asked > 0 && was(share(before.kept, before.asked)))),
+    h('div', { class: 'spread' },
+      h('div', {},
+        part(span === 'week' ? 'Day by day' : span === 'month' ? 'Week by week' : 'Month by month', null,
+          h('table', { class: 'numbers' },
+            h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr' }, span === 'week' ? 'Day' : span === 'month' ? 'Week' : 'Month')),
+              ['Gym', 'Run', 'To-dos', 'Habits'].map((t) => h('th', { scope: 'col' }, t)))),
+            h('tbody', {}, rows)))),
+      h('div', {},
+        part('Running', null,
+          s.runs
+            ? h('ul', { class: 'items' },
+                line('Runs', `${s.runs} on ${many(s.runDays, 'day')}`),
+                line('Distance', km(s.km)),
+                s.minutes > 0 && line('Time', L.duration(s.minutes)),
+                s.minutes > 0 && line('Average pace', `${L.pace({ km: s.timedKm, minutes: s.minutes })} per km`),
+                line('Longest run', km(s.longest)))
+            : h('p', { class: 'muted' }, `No runs ${word}.`)),
+        part('Habits', null,
+          s.habits.length
+            ? h('ul', { class: 'items' }, s.habits.map((x) => h('li', {},
+                peak(Math.round((x.done / x.of) * 100)),
+                h('span', { class: 'editable' }, x.title),
+                h('small', {}, `${x.done} of ${many(x.of, 'day')}`))))
+            : h('p', { class: 'muted' }, `No habits were running ${word}.`)),
+        part('The rest', null,
+          h('ul', { class: 'items' },
+            line('Days at least half done', s.askedDays ? `${s.goodDays} of ${s.askedDays}` : '–'),
+            s.aims > 0 && line('Week and month goals done', `${s.aimsDone} of ${s.aims}`),
+            line('Books finished', String(s.books)),
+            line('Learnings written', String(s.lessons)),
+            line('Days with a note', String(s.notes)))))),
+  ];
+}
+
 /* ---------- shell ---------- */
 
 const root = document.getElementById('app');
@@ -949,7 +1046,7 @@ function showStatus() {
   saved.toggleAttribute('data-quiet', store.status === 'Saved');
 }
 
-const WIDE = ['calendar', 'year', 'goals', 'fitness', 'books', 'review'];
+const WIDE = ['calendar', 'year', 'goals', 'fitness', 'books', 'growth', 'review'];
 
 const page = () => {
   const id = location.hash.slice(1);
@@ -1063,11 +1160,11 @@ function render(asked = false) {
   scene.toggleAttribute('hidden', !scenic);
   banner.toggleAttribute('hidden', scenic);
   const now = today();
-  setBanner(banner, current === 'review' ? 'goals' : current, now < '2027' ? 0 : now > '2028' ? 12 : Number(now.slice(5, 7)));
+  setBanner(banner, current === 'review' || current === 'growth' ? 'goals' : current, now < '2027' ? 0 : now > '2028' ? 12 : Number(now.slice(5, 7)));
   const name = PAGES.find((p) => p[0] === current)[1];
   heroText.replaceChildren(...[current === 'today' ? todayHero() : current === 'calendar' ? calendarHero() : wideHero(name)].flat());
 
-  const views = { today: todayPage, goals: goalsPage, fitness: fitnessPage, books: booksPage, calendar: calendarPage, year: yearPage, review: reviewPage };
+  const views = { today: todayPage, goals: goalsPage, fitness: fitnessPage, books: booksPage, calendar: calendarPage, year: yearPage, growth: statsPage, review: reviewPage };
   // Nobody asked for this redraw, so choices made but not yet submitted stay.
   const chosen = asked ? [] : [...content.querySelectorAll('select[id], input[id]:not([type=checkbox]), textarea[id]:not(.note)')].map((el) => [el.id, el.value]);
   content.replaceChildren(...[views[current]()].flat(2).filter(Boolean));
